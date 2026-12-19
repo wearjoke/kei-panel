@@ -1,26 +1,44 @@
-# Kei Panel
+# millenium-core (Millenium Core v0.2)
 
 Личное приложение-оболочка для Telegram-бота: запуск в фоне, панель управления, терминал и настройки.
 Код бота в APK не входит — его загружают из архива (.tar.gz / .zip) или из папки.
 
 ## Сборка без ПК (GitHub Actions)
 
-1. Создайте на github.com **приватный** репозиторий `kei-panel` (в репозитории лежит ключ подписи).
+1. Создайте на github.com репозиторий `millenium-core` (публичный — для бесплатных Actions).
 2. В Termux:
    ```
    pkg install git unzip
-   cd ~ && unzip /sdcard/Download/KeiPanel_project.zip && cd kei_panel
-   git init -b main && git add . && git commit -m "Kei Panel"
-   git remote add origin https://github.com/ВАШ_ЛОГИН/kei-panel.git
-   git push -u origin main      # пароль — персональный токен GitHub (scope: repo)
+   cd ~ && unzip -o /sdcard/Download/millenium-core.zip && cd millenium-core
+   git init -b main && git add . && git commit -m "Millenium Core"
+   git remote add origin https://github.com/ВАШ_ЛОГИН/millenium-core.git
+   git push -u origin main      # пароль — персональный токен GitHub (scopes: repo, workflow)
    ```
-3. Вкладка Actions → «Build APK» (запустится сам). Через несколько минут APK появится в **Releases** → `KeiPanel.apk`.
+3. Вкладка Actions → «Build millenium-core» (запустится сам). Через несколько минут APK появится в **Releases** → `millenium-core.apk`.
 4. Скачайте и установите. Обновления собираются тем же способом и ставятся поверх (ключ подписи одинаковый).
+
+## Ключ подписи (репозиторий публичный)
+
+В репозитории лежит только ЗАШИФРОВАННЫЙ ключ `millenium-signing.p12.enc`; пароль от него хранится
+в секрете GitHub `KEYSTORE_PASS`. Создание (Termux):
+
+```
+cd ~
+openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 36500 -subj "/CN=Millenium Core"
+openssl pkcs12 -export -inkey k.pem -in c.pem -out millenium.p12 -name millenium -passout pass:millenium
+openssl rand -base64 24 > millenium.pass
+openssl enc -aes-256-cbc -pbkdf2 -in millenium.p12 -out millenium-signing.p12.enc -pass file:millenium.pass
+cat millenium.pass
+cp millenium-signing.p12.enc ~/millenium-core/
+```
+Значение из `cat millenium.pass` вставьте на сайте: репозиторий → Settings → Secrets and variables → Actions →
+New repository secret, имя `KEYSTORE_PASS`. Файлы `millenium.p12` и `millenium.pass` сохраните в надёжном месте:
+с потерей ключа новую версию придётся ставить, удалив старую.
 
 ## Первый запуск
 
-Главная → «Загрузить архив» (ваш `kei_bot_*.tar.gz`) или «Выбрать папку». Токен и ключи из `.env`
-переносятся в зашифрованное хранилище; настройки в «Управление» строятся из того, что реально читает код бота.
+Главная → «Загрузить архив» (ваш архив бота) или «Выбрать папку». Токен и ключи из `.env`
+переносятся в зашифрованное хранилище; настройки в «Ключи и файлы» строятся из того, что реально читает код бота.
 
 ## Что где лежит в приложении
 
@@ -33,20 +51,3 @@
 
 Если новая версия бота потребует пакет, которого нет в `app/build.gradle.kts` (блок `chaquopy → pip`),
 добавьте `install("пакет")` и пересоберите APK. Сейчас: requests, aiosqlite, pillow.
-
-## Ключ подписи (для публичного репозитория)
-
-В репозитории лежит только ЗАШИФРОВАННЫЙ ключ `kei-signing.p12.enc`; пароль от него хранится в секрете GitHub `KEYSTORE_PASS`.
-Создание (Termux):
-
-```
-cd ~
-openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 36500 -subj "/CN=Kei Panel"
-openssl pkcs12 -export -inkey k.pem -in c.pem -out kei.p12 -name kei -passout pass:keipanel
-openssl rand -base64 24 > kei.pass
-openssl enc -aes-256-cbc -pbkdf2 -in kei.p12 -out kei-signing.p12.enc -pass file:kei.pass
-cat kei.pass
-cp kei-signing.p12.enc ~/kei_panel/
-```
-Значение из `cat kei.pass` вставьте на сайте: репозиторий → Settings → Secrets and variables → Actions → New repository secret,
-имя `KEYSTORE_PASS`. Файлы `kei.p12` и `kei.pass` сохраните в надёжном месте: с потерей ключа новую версию придётся ставить, удалив старую.

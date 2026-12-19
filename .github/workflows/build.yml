@@ -1,4 +1,4 @@
-name: Build APK
+name: Build millenium-core
 on:
   push:
     branches: [main]
@@ -24,19 +24,19 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
           if [ -z "$KEYSTORE_PASS" ]; then echo "::error::Не задан секрет KEYSTORE_PASS (см. README)"; exit 1; fi
-          if [ ! -f kei-signing.p12.enc ]; then echo "::error::Нет файла kei-signing.p12.enc в репозитории (см. README)"; exit 1; fi
-          openssl enc -d -aes-256-cbc -pbkdf2 -in kei-signing.p12.enc -out kei-signing.p12 -pass env:KEYSTORE_PASS
+          if [ ! -f millenium-signing.p12.enc ]; then echo "::error::Нет файла millenium-signing.p12.enc в репозитории (см. README)"; exit 1; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -in millenium-signing.p12.enc -out millenium-signing.p12 -pass env:KEYSTORE_PASS
       - name: Build release APK
         run: gradle --no-daemon assembleRelease
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk KeiPanel.apk
+        run: cp app/build/outputs/apk/release/*.apk millenium-core.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: KeiPanel
-          path: KeiPanel.apk
+          name: millenium-core
+          path: millenium-core.apk
       - name: Publish release (APK для скачивания с телефона)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Сборка ${{ github.run_number }}
-          files: KeiPanel.apk
+          name: Millenium Core 0.2 (сборка ${{ github.run_number }})
+          files: millenium-core.apk

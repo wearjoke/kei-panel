@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         maven("https://chaquo.com/maven")
     }
 }
-rootProject.name = "KeiPanel"
+rootProject.name = "millenium-core"
 include(":app")

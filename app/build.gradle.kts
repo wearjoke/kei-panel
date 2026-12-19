@@ -6,35 +6,35 @@ plugins {
 }
 
 android {
-    namespace = "app.keipanel"
+    namespace = "app.milleniumcore"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.keipanel"
+        applicationId = "app.milleniumcore"
         minSdk = 26            // Android 8.0
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "0.2"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
-    // Ключ подписи в репозитории НЕ хранится: сборка берёт его из секрета GitHub KEYSTORE_B64
+    // Ключ подписи в репозитории НЕ хранится: сборка берёт его из секрета GitHub KEYSTORE_PASS (ключ лежит в репозитории только в зашифрованном виде)
     // (см. .github/workflows/build.yml), поэтому репозиторий можно держать публичным.
     signingConfigs {
-        create("kei") {
-            storeFile = rootProject.file("kei-signing.p12")
+        create("release") {
+            storeFile = rootProject.file("millenium-signing.p12")
             storeType = "pkcs12"
-            storePassword = "keipanel"
-            keyAlias = "kei"
-            keyPassword = "keipanel"
+            storePassword = "millenium"
+            keyAlias = "millenium"
+            keyPassword = "millenium"
         }
     }
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("kei")
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
-        debug { signingConfig = signingConfigs.getByName("kei") }
+        debug { signingConfig = signingConfigs.getByName("release") }
     }
 
     buildFeatures { compose = true }

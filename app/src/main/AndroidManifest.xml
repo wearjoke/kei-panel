@@ -14,8 +14,8 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Kei Panel"
-        android:theme="@style/Theme.KeiPanel"
+        android:label="Millenium Core"
+        android:theme="@style/Theme.MilleniumCore"
         android:usesCleartextTraffic="false">
 
         <activity
