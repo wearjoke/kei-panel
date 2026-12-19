@@ -33,3 +33,20 @@
 
 Если новая версия бота потребует пакет, которого нет в `app/build.gradle.kts` (блок `chaquopy → pip`),
 добавьте `install("пакет")` и пересоберите APK. Сейчас: requests, aiosqlite, pillow.
+
+## Ключ подписи (для публичного репозитория)
+
+В репозитории лежит только ЗАШИФРОВАННЫЙ ключ `kei-signing.p12.enc`; пароль от него хранится в секрете GitHub `KEYSTORE_PASS`.
+Создание (Termux):
+
+```
+cd ~
+openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 36500 -subj "/CN=Kei Panel"
+openssl pkcs12 -export -inkey k.pem -in c.pem -out kei.p12 -name kei -passout pass:keipanel
+openssl rand -base64 24 > kei.pass
+openssl enc -aes-256-cbc -pbkdf2 -in kei.p12 -out kei-signing.p12.enc -pass file:kei.pass
+cat kei.pass
+cp kei-signing.p12.enc ~/kei_panel/
+```
+Значение из `cat kei.pass` вставьте на сайте: репозиторий → Settings → Secrets and variables → Actions → New repository secret,
+имя `KEYSTORE_PASS`. Файлы `kei.p12` и `kei.pass` сохраните в надёжном месте: с потерей ключа новую версию придётся ставить, удалив старую.

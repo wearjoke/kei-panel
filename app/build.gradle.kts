@@ -18,11 +18,12 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
-    // Ключ подписи лежит в репозитории: так каждое обновление APK ставится поверх прежнего.
-    // Приложение личное; репозиторий держите приватным.
+    // Ключ подписи в репозитории НЕ хранится: сборка берёт его из секрета GitHub KEYSTORE_B64
+    // (см. .github/workflows/build.yml), поэтому репозиторий можно держать публичным.
     signingConfigs {
         create("kei") {
-            storeFile = rootProject.file("kei-signing.jks")
+            storeFile = rootProject.file("kei-signing.p12")
+            storeType = "pkcs12"
             storePassword = "keipanel"
             keyAlias = "kei"
             keyPassword = "keipanel"

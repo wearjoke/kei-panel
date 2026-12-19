@@ -3,3 +3,6 @@ build/
 local.properties
 *.iml
 .idea/
+kei-signing.p12
+*.jks
+*.p12

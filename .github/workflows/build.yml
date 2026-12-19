@@ -19,6 +19,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+      - name: Ключ подписи (расшифровка паролем из секрета)
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -z "$KEYSTORE_PASS" ]; then echo "::error::Не задан секрет KEYSTORE_PASS (см. README)"; exit 1; fi
+          if [ ! -f kei-signing.p12.enc ]; then echo "::error::Нет файла kei-signing.p12.enc в репозитории (см. README)"; exit 1; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -in kei-signing.p12.enc -out kei-signing.p12 -pass env:KEYSTORE_PASS
       - name: Build release APK
         run: gradle --no-daemon assembleRelease
       - name: Rename APK
