@@ -24,6 +24,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var status by mutableStateOf<StatusData?>(null)
     var installed by mutableStateOf(false)
     var scan by mutableStateOf(Scan(emptyList(), false))
+    var scripts by mutableStateOf<List<BotScript>>(emptyList())   // status.sh и подобные скрипты бота
+    var logos by mutableStateOf<List<List<String>>>(emptyList())  // логотип из logo.ansi, если его использует статус
     var configured by mutableStateOf<Set<String>>(emptySet())      // у каких секретов есть сохранённое значение
     var codeBackups by mutableStateOf<List<BackupItem>>(emptyList())
     var dataBackups by mutableStateOf<List<BackupItem>>(emptyList())
@@ -73,6 +75,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun refreshFiles() {
         installed = BotFiles.isInstalled(c)
         scan = if (installed) EnvScanner.scanBot(c) else Scan(emptyList(), false)
+        scripts = if (installed) BotScripts.scan(c) else emptyList()
+        logos = if (installed) BotScripts.logos(c, scripts) else emptyList()
         configured = scan.fields.filter { SecretStore.has(c, it.name) }.map { it.name }.toSet()
         codeBackups = BotFiles.list(c, "code")
         dataBackups = BotFiles.list(c, "data")
@@ -217,6 +221,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         val r = run
         val st = status
         val out = ArrayList<String>()
+        if (logos.isNotEmpty()) out += "§logo"
         out += "§h " + t("Состояние бота", "Bot status")
         out += "§-"
         val proc = when {
@@ -245,7 +250,28 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             out += ""
             out += t("Нейросети: данных нет — бот не запущен.", "Neural networks: no data — the bot is not running.")
         }
+        if (logos.isNotEmpty()) out += "§end"
         return out
+    }
+
+    /** Любой скрипт бота (кроме status.sh): запускаем его python-файл прямо в приложении и показываем вывод. */
+    fun runScript(sc: BotScript) {
+        tab = 2
+        term("$ ./${sc.file}")
+        val target = sc.target
+        if (target == null) { term(t("В скрипте не найден запуск python-файла.", "No python file launch found in the script.")); return }
+        term(t("Выполняю…", "Running…"))
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(c))
+                val envJson = org.json.JSONObject(EnvScanner.buildEnv(c) as Map<*, *>).toString()
+                val out = com.chaquo.python.Python.getInstance().getModule("millenium_host")
+                    .callAttr("run_script", P.bot(c).absolutePath, target, sc.args, envJson).toString()
+                Redactor.clean(c, out).trimEnd().lines().forEach { term(it) }
+            } catch (e: Throwable) {
+                term(t("Ошибка", "Error") + ": ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
     }
 
     fun runCommand(raw: String) {
@@ -255,6 +281,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         when (cmd.lowercase().split(" ")[0]) {
             "help", "помощь", "?" -> term(t("Команды: start, stop, restart, status, backup, clear, help\nПо-русски: старт, стоп, рестарт, статус, копия, очистить, помощь",
                 "Commands: start, stop, restart, status, backup, clear, help\nIn Russian: старт, стоп, рестарт, статус, копия, очистить, помощь"))
+                .also { if (scripts.isNotEmpty()) term(t("Скрипты бота: ", "Bot scripts: ") + scripts.joinToString { it.file }) }
             "start", "старт", "запуск" ->
                 if (!installed) term(t("Бот не загружен", "Bot is not loaded")) else if (run.active) term(t("Уже запущен", "Already running")) else { startBot(); term(t("Запускаю…", "Starting…")) }
             "stop", "стоп" -> if (run.active) { stopBot(); term(t("Останавливаю…", "Stopping…")) } else term(t("Уже остановлен", "Already stopped"))
@@ -262,7 +289,11 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             "status", "статус" -> statusLines().forEach { term(it) }
             "backup", "копия" -> { term(t("Создаю копию данных…", "Creating data backup…")); backupData() }
             "clear", "очистить" -> clearLog()
-            else -> term(t("Неизвестная команда. Введите help.", "Unknown command. Type help."))
+            else -> {
+                val sh = scripts.firstOrNull { it.file == cmd.removePrefix("./") || it.file.removeSuffix(".sh") == cmd.lowercase() }
+                if (sh == null) term(t("Неизвестная команда. Введите help.", "Unknown command. Type help."))
+                else if (sh.kind == "status") statusLines().forEach { term(it) } else runScript(sh)
+            }
         }
     }
     fun logText(): String = log.joinToString("\n")

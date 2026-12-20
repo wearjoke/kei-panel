@@ -208,6 +208,43 @@ def run(bot_dir: str, env_json: str, run_dir: str) -> str:
     return result
 
 
+def run_script(bot_dir: str, target: str, args: str, env_json: str) -> str:
+    """Запускает python-файл из папки бота (тот, что вызывает его .sh-скрипт, например status.py) и возвращает вывод.
+    Работает в процессе интерфейса, отдельно от процесса бота; секреты в выводе маскируются."""
+    import contextlib
+    import io
+    import shlex
+    global _secrets
+    env = json.loads(env_json)
+    os.environ.update(env)
+    os.environ["COLUMNS"] = "60"
+    _secrets = [v for k, v in env.items() if v and len(v) >= 6 and re.search(r"TOKEN|KEY|SECRET|PASS", k)]
+    path = os.path.realpath(os.path.join(bot_dir, target))
+    if not path.startswith(os.path.realpath(bot_dir) + os.sep) or not os.path.isfile(path):
+        return "Файл не найден: " + target
+    os.chdir(bot_dir)
+    if bot_dir not in sys.path:
+        sys.path.insert(0, bot_dir)
+    prefix = bot_dir + os.sep
+    for name, mod in list(sys.modules.items()):          # всегда свежий код и свежие переменные окружения
+        f = getattr(mod, "__file__", None)
+        if f and f.startswith(prefix):
+            sys.modules.pop(name, None)
+    buf = io.StringIO()
+    old_argv = sys.argv
+    sys.argv = [path] + shlex.split(args or "")
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            runpy.run_path(path, run_name="__main__")
+    except SystemExit:
+        pass
+    except BaseException:
+        buf.write(traceback.format_exc())
+    finally:
+        sys.argv = old_argv
+    return _redact(buf.getvalue())
+
+
 def stop() -> None:
     """Вызывается из другого потока: просит asyncio-цикл бота завершиться."""
     _stop.set()

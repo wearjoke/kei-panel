@@ -87,6 +87,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -587,20 +590,29 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
     if (vm.sub) { KeysFilesScreen(vm, onArchive, onTree); return }
 
     val cs = MaterialTheme.colorScheme
+    // Базовые команды есть всегда. Остальные появляются, только если у бота есть свои скрипты (status.sh и подобные).
+    class Tile(val icon: ImageVector, val label: String, val enabled: Boolean, val onClick: () -> Unit)
+    val tiles = ArrayList<Tile>()
+    tiles += Tile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), vm.installed) { vm.restartBot() }
+    tiles += Tile(Icons.Filled.Backup, t("Копия данных", "Data backup"), vm.installed) { vm.backupData() }
+    tiles += Tile(Icons.Filled.DeleteSweep, t("Очистить лог", "Clear log"), true) { vm.clearLog() }
+    if (vm.hasSavedTree) {
+        tiles += Tile(Icons.Filled.FolderOpen, t("Обновить из папки", "Update from folder"), true) { vm.stageSavedTree() }
+    } else {
+        val updLabel = if (vm.installed) t("Обновить из архива", "Update from archive") else t("Загрузить архив", "Load archive")
+        tiles += Tile(Icons.Filled.FolderOpen, updLabel, true) { onArchive() }
+    }
+    vm.scripts.sortedBy { if (it.kind == "status") 0 else 1 }.forEach { sc ->
+        tiles += Tile(if (sc.kind == "status") Icons.Filled.MonitorHeart else Icons.Filled.Terminal, sc.label, true) {
+            if (sc.kind == "status") vm.showStatus() else vm.runScript(sc)
+        }
+    }
     Screen(t("Панель", "Panel"), t("Быстрые команды", "Quick commands")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), Modifier.weight(1f), vm.installed) { vm.restartBot() }
-            QuickTile(Icons.Filled.MonitorHeart, t("Статус", "Status"), Modifier.weight(1f)) { vm.showStatus() }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile(Icons.Filled.Backup, t("Копия данных", "Data backup"), Modifier.weight(1f), vm.installed) { vm.backupData() }
-            QuickTile(Icons.Filled.DeleteSweep, t("Очистить лог", "Clear log"), Modifier.weight(1f)) { vm.clearLog() }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (vm.hasSavedTree) QuickTile(Icons.Filled.FolderOpen, t("Обновить из папки", "Update from folder"), Modifier.weight(1f)) { vm.stageSavedTree() }
-            else QuickTile(Icons.Filled.FolderOpen,
-                if (vm.installed) t("Обновить из архива", "Update from archive") else t("Загрузить архив", "Load archive"), Modifier.weight(1f)) { onArchive() }
-            Spacer(Modifier.weight(1f))
+        tiles.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { tl -> QuickTile(tl.icon, tl.label, Modifier.weight(1f), tl.enabled, tl.onClick) }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
         val src = remember { MutableInteractionSource() }
         Surface(
@@ -757,6 +769,123 @@ private val TermDim = Color(0xFF9A9A9A)
 private val TermPink = Color(0xFFFF8FC8)
 private val TermBlue = Color(0xFF8AB4FF)
 
+private val ANSI16 = listOf(
+    Color(0xFF000000), Color(0xFFCD3131), Color(0xFF0DBC79), Color(0xFFE5E510), Color(0xFF2472C8), Color(0xFFBC3FBC), Color(0xFF11A8CD), Color(0xFFE5E5E5),
+    Color(0xFF666666), Color(0xFFF14C4C), Color(0xFF23D18B), Color(0xFFF5F543), Color(0xFF3B8EEA), Color(0xFFD670D6), Color(0xFF29B8DB), Color(0xFFFFFFFF),
+)
+
+/** Разбор ANSI-цветов (SGR) в раскрашенный текст — для вывода скриптов бота. */
+private fun ansiText(src: String): AnnotatedString = buildAnnotatedString {
+    var color: Color? = null
+    var bold = false
+    val sb = StringBuilder()
+    fun flush() {
+        if (sb.isNotEmpty()) {
+            withStyle(SpanStyle(color = color ?: TermText, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)) { append(sb.toString()) }
+            sb.setLength(0)
+        }
+    }
+    var i = 0
+    while (i < src.length) {
+        val ch = src[i]
+        if (ch == '\u001B' && i + 1 < src.length && src[i + 1] == '[') {
+            var j = i + 2
+            while (j < src.length && !src[j].isLetter()) j++
+            if (j >= src.length) break
+            if (src[j] == 'm') {
+                flush()
+                val p = src.substring(i + 2, j).split(';').mapNotNull { it.toIntOrNull() }
+                if (p.isEmpty()) { color = null; bold = false }
+                var k = 0
+                while (k < p.size) {
+                    val v = p[k]
+                    if (v == 0) { color = null; bold = false }
+                    else if (v == 1) bold = true
+                    else if (v == 22) bold = false
+                    else if (v == 39) color = null
+                    else if (v in 30..37) color = ANSI16[v - 30]
+                    else if (v in 90..97) color = ANSI16[v - 90 + 8]
+                    else if (v == 38 && k + 4 < p.size && p[k + 1] == 2) { color = Color(p[k + 2].coerceIn(0, 255), p[k + 3].coerceIn(0, 255), p[k + 4].coerceIn(0, 255)); k += 4 }
+                    k++
+                }
+            }
+            i = j + 1
+        } else { sb.append(ch); i++ }
+    }
+    flush()
+}
+
+private class LogoCell(val ch: Char, val color: Color)
+private class Logo(val cols: Int, val rows: List<List<LogoCell>>)
+
+/** logo.ansi → сетка символов ▀ ▄ █ с цветом (в этом файле только цвет символа, без фона). */
+private fun parseLogo(lines: List<String>): Logo {
+    val rows = lines.map { ln ->
+        val cells = ArrayList<LogoCell>()
+        var color = Color.White
+        var i = 0
+        while (i < ln.length) {
+            if (ln[i] == '\u001B' && i + 1 < ln.length && ln[i + 1] == '[') {
+                var j = i + 2
+                while (j < ln.length && !ln[j].isLetter()) j++
+                if (j >= ln.length) break
+                if (ln[j] == 'm') {
+                    val p = ln.substring(i + 2, j).split(';').mapNotNull { it.toIntOrNull() }
+                    if (p.isEmpty() || p[0] == 0) color = Color.White
+                    else if (p.size >= 5 && p[0] == 38 && p[1] == 2) color = Color(p[2].coerceIn(0, 255), p[3].coerceIn(0, 255), p[4].coerceIn(0, 255))
+                }
+                i = j + 1
+            } else { cells.add(LogoCell(ln[i], color)); i++ }
+        }
+        cells as List<LogoCell>
+    }
+    return Logo(rows.maxOfOrNull { it.size } ?: 0, rows)
+}
+
+@Composable
+private fun LogoView(logo: Logo, unit: androidx.compose.ui.unit.Dp) {
+    Canvas(Modifier.size(unit * logo.cols, unit * 2 * logo.rows.size)) {
+        val u = unit.toPx()
+        logo.rows.forEachIndexed { r, row ->
+            row.forEachIndexed { cIdx, cell ->
+                val x = cIdx * u
+                val y = r * 2 * u
+                when (cell.ch) {
+                    '█' -> drawRect(cell.color, Offset(x, y), Size(u + 0.5f, 2 * u + 0.5f))
+                    '▀' -> drawRect(cell.color, Offset(x, y), Size(u + 0.5f, u + 0.5f))
+                    '▄' -> drawRect(cell.color, Offset(x, y + u), Size(u + 0.5f, u + 0.5f))
+                    else -> {}
+                }
+            }
+        }
+    }
+}
+
+/** Статус бота: логотип слева, строки справа; на узком экране — логотип сверху (как в status.py). */
+@Composable
+private fun StatusBlock(info: List<String>, logos: List<List<String>>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val unit = 5.dp
+        val avail = maxWidth.value
+        val infoW = (info.maxOfOrNull { it.length } ?: 0) * 7.4f
+        val parsed = remember(logos) { logos.map { parseLogo(it) } }
+        val side = parsed.firstOrNull { it.cols * unit.value + 12f + infoW <= avail }
+        val top = parsed.firstOrNull { it.cols * unit.value <= avail }
+        if (side != null) {
+            Row {
+                LogoView(side, unit)
+                Spacer(Modifier.width(12.dp))
+                Column { info.forEach { TermLine(it) } }
+            }
+        } else {
+            Column {
+                if (top != null) { LogoView(top, unit); Spacer(Modifier.height(8.dp)) }
+                info.forEach { TermLine(it) }
+            }
+        }
+    }
+}
+
 /** Строка терминала. Разметка статуса: §g/§y/§o/§r — цветная точка, §h — заголовок, §- — линия. */
 @Composable
 private fun TermLine(l: String) {
@@ -770,6 +899,7 @@ private fun TermLine(l: String) {
                 Text(l.drop(3), color = TermText, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
+        '\u001B' in l -> Text(ansiText(l), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
         else -> {
             val col = when {
                 " ERROR " in l || " CRITICAL " in l || l.startsWith("Traceback") -> Bad
@@ -799,8 +929,18 @@ fun TerminalScreen(vm: MainVM) {
             else -> true
         }
     }
+    // Блок статуса (между «§logo» и «§end») рисуется целиком: логотип + строки.
+    val entries = ArrayList<Any>()
+    var block: ArrayList<String>? = null
+    for (ln in lines) {
+        if (ln == "§logo") block = ArrayList()
+        else if (ln == "§end") { block?.let { entries.add(it) }; block = null }
+        else if (block != null) block.add(ln)
+        else entries.add(ln)
+    }
+    block?.let { entries.addAll(it) }
     val state = rememberLazyListState()
-    LaunchedEffect(lines.size, follow) { if (follow && lines.isNotEmpty()) state.scrollToItem(lines.lastIndex) }
+    LaunchedEffect(entries.size, follow) { if (follow && entries.isNotEmpty()) state.scrollToItem(entries.lastIndex) }
     val send = { vm.runCommand(input); input = ""; follow = true }
 
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp).padding(bottom = if (imeOpen) 8.dp else 108.dp)) {
@@ -825,7 +965,14 @@ fun TerminalScreen(vm: MainVM) {
                 "Empty for now. The bot output appears here after it starts. Type help to see the commands."),
                 Modifier.padding(16.dp), color = TermDim)
             LazyColumn(state = state, contentPadding = PaddingValues(12.dp)) {
-                items(lines.size) { i -> TermLine(lines[i]) }
+                items(entries.size) { i ->
+                    val e = entries[i]
+                    if (e is String) TermLine(e)
+                    else {
+                        @Suppress("UNCHECKED_CAST")
+                        StatusBlock(e as List<String>, vm.logos)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
