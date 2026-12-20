@@ -87,13 +87,13 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             SecretStore.set(c, f.name, v)
         }
         refreshFiles()
-        message = "Сохранено." + if (run.active) " Перезапустите бота, чтобы применить." else ""
+        message = t("Сохранено.", "Saved.") + if (run.active) t(" Перезапустите бота, чтобы применить.", " Restart the bot to apply.") else ""
     }
 
     fun readPersona(): String = runCatching { P.persona(c).readText() }.getOrDefault("")
     fun savePersona(text: String) = viewModelScope.launch(Dispatchers.IO) {
         atomicWrite(P.persona(c), text)
-        message = "persona.txt сохранён. Бот перечитает его сам, перезапуск не нужен."
+        message = t("persona.txt сохранён. Бот перечитает его сам, перезапуск не нужен.", "persona.txt saved. The bot rereads it by itself, no restart needed.")
     }
 
     private fun op(title: String, block: suspend () -> String) = viewModelScope.launch(Dispatchers.IO) {
@@ -107,7 +107,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             message = msg
         } catch (e: Throwable) {
             refreshFiles()
-            message = "Ошибка: ${e.message ?: e.javaClass.simpleName}"
+            message = t("Ошибка", "Error") + ": ${e.message ?: e.javaClass.simpleName}"
         } finally {
             busy = null
         }
@@ -115,12 +115,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     /** Шаг 1: прочитать источник и показать, что в нём нашлось. */
     fun stageArchive(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
-        busy = "Читаю архив…"
-        try { pending = BotFiles.stageArchive(c, uri) } catch (e: Throwable) { message = "Ошибка: ${e.message}" } finally { busy = null }
+        busy = t("Читаю архив…", "Reading archive…")
+        try { pending = BotFiles.stageArchive(c, uri) } catch (e: Throwable) { message = t("Ошибка", "Error") + ": ${e.message}" } finally { busy = null }
     }
 
     fun stageTree(uri: Uri, remember: Boolean) = viewModelScope.launch(Dispatchers.IO) {
-        busy = "Читаю папку…"
+        busy = t("Читаю папку…", "Reading folder…")
         try {
             if (remember) {
                 runCatching {
@@ -129,12 +129,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
                 }
             }
             pending = BotFiles.stageTree(c, uri)
-        } catch (e: Throwable) { message = "Ошибка: ${e.message}" } finally { busy = null }
+        } catch (e: Throwable) { message = t("Ошибка", "Error") + ": ${e.message}" } finally { busy = null }
     }
 
     fun stageSavedTree() {
         val s = runCatching { P.treeUri(c).readText().trim() }.getOrNull()
-        if (s.isNullOrEmpty()) { message = "Папка не выбрана"; return }
+        if (s.isNullOrEmpty()) { message = t("Папка не выбрана", "No folder selected"); return }
         stageTree(Uri.parse(s), false)
     }
 
@@ -142,31 +142,31 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun confirmInstall(replaceData: Boolean) {
         val p = pending ?: return
         pending = null
-        op("Устанавливаю файлы бота…") {
+        op(t("Устанавливаю файлы бота…", "Installing bot files…")) {
             val r = BotFiles.install(c, p, replaceData)
             buildString {
-                append(if (r.first) "Бот загружен: ${r.files} файлов." else "Обновлено: ${r.files} файлов.")
-                r.snapshot?.let { append("\nСнимок для отката создан.") }
-                if (r.envSet.isNotEmpty()) append("\nИз .env перенесено в зашифрованное хранилище: ${r.envSet.joinToString()}.")
-                if (r.envSkipped.isNotEmpty()) append("\nНе используются кодом бота и пропущены: ${r.envSkipped.joinToString()}.")
-                if (r.dataReplaced) append("\nДанные (база, persona.txt) заменены.") else if (!r.first) append("\nДанные (база, persona.txt) не тронуты.")
+                append(if (r.first) t("Бот загружен: ${r.files} файлов.", "Bot loaded: ${r.files} files.") else t("Обновлено: ${r.files} файлов.", "Updated: ${r.files} files."))
+                r.snapshot?.let { append(t("\nСнимок для отката создан.", "\nRollback snapshot created.")) }
+                if (r.envSet.isNotEmpty()) append(t("\nИз .env перенесено в зашифрованное хранилище: ${r.envSet.joinToString()}.", "\nMoved from .env to encrypted storage: ${r.envSet.joinToString()}."))
+                if (r.envSkipped.isNotEmpty()) append(t("\nНе используются кодом бота и пропущены: ${r.envSkipped.joinToString()}.", "\nNot used by the bot code, skipped: ${r.envSkipped.joinToString()}."))
+                if (r.dataReplaced) append(t("\nДанные (база, persona.txt) заменены.", "\nData (database, persona.txt) replaced.")) else if (!r.first) append(t("\nДанные (база, persona.txt) не тронуты.", "\nData (database, persona.txt) untouched."))
             }
         }
     }
 
     fun cancelInstall() { pending = null; BotFiles.discardStage(c) }
 
-    fun rollback(item: BackupItem) = op("Откатываю файлы…") {
-        BotFiles.restoreCode(c, item.file); "Откат выполнен: ${item.label}. Данные не тронуты."
+    fun rollback(item: BackupItem) = op(t("Откатываю файлы…", "Rolling back files…")) {
+        BotFiles.restoreCode(c, item.file); t("Откат выполнен: ${item.label}. Данные не тронуты.", "Rolled back: ${tr(item.label)}. Data untouched.")
     }
 
-    fun backupData() = op("Создаю копию данных…") { BotFiles.backupData(c, "ручная"); "Копия данных создана." }
-    fun restoreData(item: BackupItem) = op("Восстанавливаю данные…") {
-        BotFiles.restoreData(c, item.file); "Данные восстановлены. Перед этим сохранена копия текущих."
+    fun backupData() = op(t("Создаю копию данных…", "Creating data backup…")) { BotFiles.backupData(c, "ручная"); t("Копия данных создана.", "Data backup created.") }
+    fun restoreData(item: BackupItem) = op(t("Восстанавливаю данные…", "Restoring data…")) {
+        BotFiles.restoreData(c, item.file); t("Данные восстановлены. Перед этим сохранена копия текущих.", "Data restored. A copy of the current data was saved first.")
     }
 
-    fun importDataZip(uri: Uri) = op("Импортирую копию…") { BotFiles.importDataZip(c, uri); "Копия добавлена в список." }
-    fun exportBackup(item: BackupItem, dest: Uri) = op("Экспортирую…") { BotFiles.export(c, item.file, dest); "Файл сохранён." }
+    fun importDataZip(uri: Uri) = op(t("Импортирую копию…", "Importing backup…")) { BotFiles.importDataZip(c, uri); t("Копия добавлена в список.", "Backup added to the list.") }
+    fun exportBackup(item: BackupItem, dest: Uri) = op(t("Экспортирую…", "Exporting…")) { BotFiles.export(c, item.file, dest); t("Файл сохранён.", "File saved.") }
     fun deleteBackup(item: BackupItem) { item.file.delete(); refreshFiles() }
 
     // ---------- флаги ----------
@@ -197,30 +197,55 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         while (localOut.size > 200) localOut.removeAt(0)
     }
 
+    /** Кнопка «Статус» на панели: открыть терминал и вывести статус. */
+    fun showStatus() { tab = 2; runCommand("status") }
+
     fun restartBot() {
-        if (!installed) { term("Бот не загружен"); return }
+        if (!installed) { term(t("Бот не загружен", "Bot is not loaded")); return }
         viewModelScope.launch(Dispatchers.IO) {
             if (RunState.read(c).active) stopAndWait()
             startBot()
         }
     }
 
-    fun statusText(): String {
+    private fun loadAvg(): String = runCatching {
+        File("/proc/loadavg").readText().trim().split(" ")[0]
+    }.getOrNull() ?: t("н/д", "n/a")
+
+    /** Статус в том же виде, что показывает status.py в Termux. Строки с разметкой: §g/§y/§o/§r — цветная точка, §h — заголовок, §- — линия. */
+    fun statusLines(): List<String> {
         val r = run
         val st = status
-        return buildString {
-            append("Состояние: ").append(
-                when {
-                    r.running -> "работает"; r.active -> "запуск/остановка"; r.state == "error" -> "ошибка: ${r.message}"; else -> "остановлен"
-                }
-            )
-            if (r.running) append("\nАптайм: ").append((System.currentTimeMillis() - r.since) / 60000).append(" мин")
-            if (r.restarts > 0) append("\nПерезапусков: ").append(r.restarts)
-            if (st != null) {
-                append("\nПинг Telegram: ").append(st.ping?.let { "${it.toInt()} мс" } ?: "недоступен")
-                st.ai.forEach { append("\n").append(it.name).append(": ").append(if (it.ok) "${it.ms.toInt()} мс" else "недоступна") }
-            }
+        val out = ArrayList<String>()
+        out += "§h " + t("Состояние бота", "Bot status")
+        out += "§-"
+        val proc = when {
+            r.running -> "§g " + t("Процесс: запущен", "Process: running")
+            r.active -> "§y " + t("Процесс: запуск/остановка", "Process: starting/stopping")
+            r.state == "error" -> "§r " + t("Процесс: ошибка", "Process: error") + " (${r.message})"
+            else -> "§r " + t("Процесс: остановлен", "Process: stopped")
         }
+        out += proc
+        val la = loadAvg()
+        out += (if (la == t("н/д", "n/a")) "§y " else "§g ") + t("Загружен: ", "Load: ") + la
+        val ping = st?.ping
+        val pingLvl = if (ping == null) "r" else if (ping < 250) "g" else if (ping < 600) "y" else "r"
+        out += "§$pingLvl " + t("Пинг: ", "Ping: ") + (ping?.let { String.format(java.util.Locale.US, "%.1f", it) + t(" мс", " ms") } ?: t("недоступен", "unavailable"))
+        val time = st?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(it.ts)) } ?: "—"
+        out += "§g " + t("Очередь: нет | ", "Queue: none | ") + time
+        if (r.restarts > 0) out += "§y " + t("Перезапусков: ", "Restarts: ") + r.restarts
+        if (st != null && st.ai.isNotEmpty()) {
+            out += ""
+            out += "§h " + t("Нейросети", "Neural networks")
+            st.ai.forEach {
+                val lvl = if (!it.ok) "r" else if (it.ms < 800) "g" else if (it.ms < 2000) "y" else "o"
+                out += "§$lvl ${it.name}: " + if (it.ok) String.format(java.util.Locale.US, "%.1f", it.ms) + t(" мс", " ms") else t("недоступна", "unavailable")
+            }
+        } else if (!r.running) {
+            out += ""
+            out += t("Нейросети: данных нет — бот не запущен.", "Neural networks: no data — the bot is not running.")
+        }
+        return out
     }
 
     fun runCommand(raw: String) {
@@ -228,15 +253,16 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         if (cmd.isEmpty()) return
         term("$ $cmd")
         when (cmd.lowercase().split(" ")[0]) {
-            "help", "помощь", "?" -> term("Команды: start, stop, restart, status, backup, clear, help\nПо-русски: старт, стоп, рестарт, статус, копия, очистить, помощь")
+            "help", "помощь", "?" -> term(t("Команды: start, stop, restart, status, backup, clear, help\nПо-русски: старт, стоп, рестарт, статус, копия, очистить, помощь",
+                "Commands: start, stop, restart, status, backup, clear, help\nIn Russian: старт, стоп, рестарт, статус, копия, очистить, помощь"))
             "start", "старт", "запуск" ->
-                if (!installed) term("Бот не загружен") else if (run.active) term("Уже запущен") else { startBot(); term("Запускаю…") }
-            "stop", "стоп" -> if (run.active) { stopBot(); term("Останавливаю…") } else term("Уже остановлен")
-            "restart", "рестарт" -> { term("Перезапускаю…"); restartBot() }
-            "status", "статус" -> term(statusText())
-            "backup", "копия" -> { term("Создаю копию данных…"); backupData() }
+                if (!installed) term(t("Бот не загружен", "Bot is not loaded")) else if (run.active) term(t("Уже запущен", "Already running")) else { startBot(); term(t("Запускаю…", "Starting…")) }
+            "stop", "стоп" -> if (run.active) { stopBot(); term(t("Останавливаю…", "Stopping…")) } else term(t("Уже остановлен", "Already stopped"))
+            "restart", "рестарт" -> { term(t("Перезапускаю…", "Restarting…")); restartBot() }
+            "status", "статус" -> statusLines().forEach { term(it) }
+            "backup", "копия" -> { term(t("Создаю копию данных…", "Creating data backup…")); backupData() }
             "clear", "очистить" -> clearLog()
-            else -> term("Неизвестная команда. Введите help.")
+            else -> term(t("Неизвестная команда. Введите help.", "Unknown command. Type help."))
         }
     }
     fun logText(): String = log.joinToString("\n")

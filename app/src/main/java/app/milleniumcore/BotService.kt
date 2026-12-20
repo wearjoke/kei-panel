@@ -57,6 +57,7 @@ class BotService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Lang.load(this)
         foreground()
         if (intent?.action == ACTION_STOP) {
             Flags.set(this, "desired", false)
@@ -75,7 +76,7 @@ class BotService : Service() {
     private fun beginRun() {
         stopRequested = false
         restarts = 0
-        setState("starting", "Запуск…")
+        setState("starting", t("Запуск…", "Starting…"))
         handler.removeCallbacks(beat)
         handler.postDelayed(beat, 20_000)
         worker = Thread({ workerLoop() }, "millenium-bot").also { it.start() }
@@ -84,8 +85,8 @@ class BotService : Service() {
     private fun workerLoop() {
         val env = EnvScanner.buildEnv(this)
         val token = EnvScanner.scanBot(this).fields.firstOrNull { it.required }
-        if (!BotFiles.isInstalled(this)) return fail("Бот не загружен")
-        if (token != null && env[token.name].isNullOrBlank()) return fail("Не задан ${token.label}")
+        if (!BotFiles.isInstalled(this)) return fail(t("Бот не загружен", "Bot is not loaded"))
+        if (token != null && env[token.name].isNullOrBlank()) return fail(t("Не задан ${token.label}", "Not set: ${tr(token.label)}"))
         if (Flags.get(this, "wakelock", true)) {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "milleniumcore:bot").apply { setReferenceCounted(false); acquire() }
@@ -93,7 +94,7 @@ class BotService : Service() {
         try {
             if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
         } catch (e: Throwable) {
-            return fail("Python не запустился: ${e.message}")
+            return fail(t("Python не запустился: ${e.message}", "Python failed to start: ${e.message}"))
         }
         val envJson = JSONObject(env as Map<*, *>).toString()
         var backoff = 5_000L
@@ -104,13 +105,13 @@ class BotService : Service() {
                 Python.getInstance().getModule("millenium_host")
                     .callAttr("run", P.bot(this).absolutePath, envJson, P.run(this).absolutePath).toString()
             } catch (e: Throwable) {
-                "сбой: ${e.javaClass.simpleName}"
+                t("сбой", "crash") + ": ${e.javaClass.simpleName}"
             }
             if (stopRequested) break
             if (System.currentTimeMillis() - startedAt > 300_000) backoff = 5_000L
             restarts++
-            if (!Flags.get(this, "autorestart", true)) return fail("Бот остановился ($result)")
-            setState("starting", "Перезапуск через ${backoff / 1000} с ($result)")
+            if (!Flags.get(this, "autorestart", true)) return fail(t("Бот остановился ($result)", "Bot stopped ($result)"))
+            setState("starting", t("Перезапуск через ${backoff / 1000} с ($result)", "Restarting in ${backoff / 1000} s ($result)"))
             try { Thread.sleep(backoff) } catch (_: InterruptedException) { break }
             backoff = minOf(backoff * 2, 60_000L)
         }
@@ -125,7 +126,7 @@ class BotService : Service() {
     private fun shutdown() {
         if (stopRequested) return
         stopRequested = true
-        setState("stopping", "Останавливаю…")
+        setState("stopping", t("Останавливаю…", "Stopping…"))
         Thread {
             try {
                 if (Python.isStarted()) Python.getInstance().getModule("millenium_host").callAttr("stop")
@@ -168,11 +169,11 @@ class BotService : Service() {
             this, 1, Intent(this, BotService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
         val text = when (state) {
-            "running" -> "Работает"
-            "starting" -> message.ifBlank { "Запуск…" }
-            "stopping" -> "Останавливаю…"
+            "running" -> t("Работает", "Running")
+            "starting" -> message.ifBlank { t("Запуск…", "Starting…") }
+            "stopping" -> t("Останавливаю…", "Stopping…")
             "error" -> message
-            else -> "Остановлен"
+            else -> t("Остановлен", "Stopped")
         }
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
@@ -180,7 +181,7 @@ class BotService : Service() {
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(0, "Остановить", stop).build())
+            .addAction(Notification.Action.Builder(0, t("Остановить", "Stop"), stop).build())
             .build()
     }
 }

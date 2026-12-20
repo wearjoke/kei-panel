@@ -50,7 +50,7 @@ object BotFiles {
 
     fun stageArchive(c: Context, uri: Uri): Pending {
         val dir = P.stage(c).also { it.deleteRecursively(); it.mkdirs() }
-        val raw = c.contentResolver.openInputStream(uri) ?: error("Не удалось открыть файл")
+        val raw = c.contentResolver.openInputStream(uri) ?: error(t("Не удалось открыть файл", "Cannot open the file"))
         BufferedInputStream(raw).use { ins ->
             ins.mark(4)
             val b0 = ins.read(); val b1 = ins.read()
@@ -68,7 +68,7 @@ object BotFiles {
                         writeEntry(dir, e.name, e.isDirectory, z)
                     }
                 }
-                else -> error("Нужен архив .tar.gz или .zip")
+                else -> error(t("Нужен архив .tar.gz или .zip", "A .tar.gz or .zip archive is required"))
             }
         }
         return finishStage(dir, false)
@@ -76,7 +76,7 @@ object BotFiles {
 
     fun stageTree(c: Context, tree: Uri): Pending {
         val dir = P.stage(c).also { it.deleteRecursively(); it.mkdirs() }
-        val doc = DocumentFile.fromTreeUri(c, tree) ?: error("Папка недоступна")
+        val doc = DocumentFile.fromTreeUri(c, tree) ?: error(t("Папка недоступна", "Folder is not accessible"))
         copyTree(c, doc, dir)
         return finishStage(dir, true)
     }
@@ -109,7 +109,7 @@ object BotFiles {
     }
 
     private fun finishStage(stage: File, tree: Boolean): Pending {
-        val root = findRoot(stage) ?: run { stage.deleteRecursively(); error("В источнике не найден bot.py") }
+        val root = findRoot(stage) ?: run { stage.deleteRecursively(); error(t("В источнике не найден bot.py", "bot.py not found in the source")) }
         val files = root.walkTopDown().filter { it.isFile && it.name != ".env" }.toList()
         return Pending(root, files.size, files.any { isData(it.relativeTo(root).path) }, File(root, ".env").isFile, tree)
     }
@@ -204,7 +204,7 @@ object BotFiles {
     fun backupData(c: Context, label: String): File {
         val bot = P.bot(c)
         val files = dataFiles(bot)
-        if (files.isEmpty()) error("Данных бота пока нет")
+        if (files.isEmpty()) error(t("Данных бота пока нет", "No bot data yet"))
         val out = File(P.backups(c, "data"), "${stamp()}__${safe(label)}.zip")
         zip(files.map { it.relativeTo(bot).path to it }, out)
         prune(c, "data")
@@ -220,7 +220,7 @@ object BotFiles {
 
     fun importDataZip(c: Context, uri: Uri): File {
         val out = File(P.backups(c, "data"), "${stamp()}__импорт.zip")
-        c.contentResolver.openInputStream(uri)?.use { i -> FileOutputStream(out).use { o -> i.copyTo(o) } } ?: error("Не удалось открыть файл")
+        c.contentResolver.openInputStream(uri)?.use { i -> FileOutputStream(out).use { o -> i.copyTo(o) } } ?: error(t("Не удалось открыть файл", "Cannot open the file"))
         val ok = try {
             ZipInputStream(out.inputStream()).use { z ->
                 var found = false
@@ -228,12 +228,12 @@ object BotFiles {
                 found
             }
         } catch (_: Exception) { false }
-        if (!ok) { out.delete(); error("В файле нет данных бота (ожидается zip с базой и persona.txt)") }
+        if (!ok) { out.delete(); error(t("В файле нет данных бота (ожидается zip с базой и persona.txt)", "No bot data in the file (expected a zip with the database and persona.txt)")) }
         return out
     }
 
     fun export(c: Context, src: File, dest: Uri) {
-        c.contentResolver.openOutputStream(dest)?.use { o -> src.inputStream().use { it.copyTo(o) } } ?: error("Не удалось записать файл")
+        c.contentResolver.openOutputStream(dest)?.use { o -> src.inputStream().use { it.copyTo(o) } } ?: error(t("Не удалось записать файл", "Cannot write the file"))
     }
 
     // ---------- список / очистка ----------

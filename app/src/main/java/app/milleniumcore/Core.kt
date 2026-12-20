@@ -11,9 +11,10 @@ import java.io.File
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Look.load(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(BotService.CHANNEL, "Работа бота", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(BotService.CHANNEL, t("Работа бота", "Bot is running"), NotificationManager.IMPORTANCE_LOW)
         )
     }
 }
@@ -91,4 +92,4 @@ data class StatusData(val ts: Long, val ping: Double?, val ai: List<AiStat>) {
 fun isLegacyNotifApi() = Build.VERSION.SDK_INT < 26
 
 const val APP_NAME = "Millenium Core"
-const val APP_VERSION = "0.2"
+const val APP_VERSION = "0.3"

@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -13,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -27,8 +28,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -46,11 +51,10 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VpnKey
@@ -59,57 +63,98 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 private val Good = Color(0xFF50DC78)
 private val Warn = Color(0xFFF0D246)
 private val Slow = Color(0xFFF5963C)
 private val Bad = Color(0xFFF05050)
+private val LogoNavy = Color(0xFF172535)
 
 // ============================================================ Тема и общие элементы
 
-private val FallbackScheme = darkColorScheme(
-    primary = Color(0xFF9CCBFF), onPrimary = Color(0xFF00315A),
-    primaryContainer = Color(0xFF1F4A75), onPrimaryContainer = Color(0xFFD2E4FF),
-    secondary = Color(0xFFF7A3C5), tertiary = Color(0xFFC3A6FF),
-    background = Color(0xFF0C1522), surface = Color(0xFF0C1522),
-    surfaceContainer = Color(0xFF16233A), surfaceContainerHigh = Color(0xFF1C2B45),
-    surfaceVariant = Color(0xFF223049), onSurface = Color(0xFFE3ECF8),
-    onSurfaceVariant = Color(0xFFA9B8CF), outline = Color(0xFF5E7090),
-)
+/** Схема из одного «семени»-оттенка: отдельно светлая и тёмная. */
+private fun seedScheme(h: Float, dark: Boolean): ColorScheme {
+    fun c(hh: Float, s: Float, l: Float) = Color.hsl(((hh % 360f) + 360f) % 360f, s, l)
+    return if (dark) darkColorScheme(
+        primary = c(h, 0.85f, 0.76f), onPrimary = c(h, 0.90f, 0.14f),
+        primaryContainer = c(h, 0.55f, 0.26f), onPrimaryContainer = c(h, 0.90f, 0.90f),
+        secondary = c(h + 40, 0.65f, 0.78f), tertiary = c(h + 80, 0.60f, 0.78f),
+        background = c(h, 0.28f, 0.07f), onBackground = c(h, 0.25f, 0.92f),
+        surface = c(h, 0.28f, 0.07f), onSurface = c(h, 0.25f, 0.92f),
+        surfaceContainer = c(h, 0.26f, 0.12f), surfaceContainerHigh = c(h, 0.26f, 0.16f),
+        surfaceVariant = c(h, 0.20f, 0.20f), onSurfaceVariant = c(h, 0.15f, 0.72f), outline = c(h, 0.12f, 0.50f),
+    ) else lightColorScheme(
+        primary = c(h, 0.65f, 0.38f), onPrimary = Color.White,
+        primaryContainer = c(h, 0.85f, 0.90f), onPrimaryContainer = c(h, 0.90f, 0.14f),
+        secondary = c(h + 40, 0.50f, 0.38f), tertiary = c(h + 80, 0.50f, 0.38f),
+        background = c(h, 0.35f, 0.97f), onBackground = c(h, 0.30f, 0.10f),
+        surface = c(h, 0.35f, 0.97f), onSurface = c(h, 0.30f, 0.10f),
+        surfaceContainer = c(h, 0.30f, 0.93f), surfaceContainerHigh = c(h, 0.30f, 0.90f),
+        surfaceVariant = c(h, 0.25f, 0.88f), onSurfaceVariant = c(h, 0.15f, 0.32f), outline = c(h, 0.10f, 0.50f),
+    )
+}
 
-/** Material You: на Android 12+ цвета берутся из обоев, на старых версиях — своя тёмная палитра. */
+/** Тема: светлая / тёмная / как в системе; цвета из обоев (Material You) или свой акцент. */
 @Composable
 fun CoreTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val scheme = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(ctx) else FallbackScheme
+    val dark = when (Look.theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
+    var scheme = if (Look.dynamic && Build.VERSION.SDK_INT >= 31) {
+        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+    } else seedScheme(Look.hue, dark)
+    if (dark && Look.amoled) scheme = scheme.copy(
+        background = Color.Black, surface = Color.Black,
+        surfaceContainer = Color(0xFF0E0E10), surfaceContainerHigh = Color(0xFF17171B),
+    )
+    val view = LocalView.current
+    SideEffect {
+        val w = (view.context as? android.app.Activity)?.window
+        if (w != null) {
+            val ic = WindowCompat.getInsetsController(w, view)
+            ic.isAppearanceLightStatusBars = !dark
+            ic.isAppearanceLightNavigationBars = !dark
+        }
+    }
     MaterialTheme(
         colorScheme = scheme,
         shapes = Shapes(
@@ -131,32 +176,11 @@ fun Modifier.bounce(src: MutableInteractionSource, pressed: Float = 0.92f): Modi
 }
 
 @Composable
-private fun Blob(color: Color, size: Dp, modifier: Modifier) {
-    if (Build.VERSION.SDK_INT >= 31) {
-        Box(modifier.size(size).background(color, CircleShape).blur(90.dp, BlurredEdgeTreatment.Unbounded))
-    } else {
-        Box(modifier.size(size).background(Brush.radialGradient(listOf(color, Color.Transparent)), CircleShape))
-    }
-}
-
-/** Фон: цвет темы с размытыми цветными пятнами. */
-@Composable
-private fun Backdrop(content: @Composable BoxScope.() -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().background(cs.background)) {
-        Blob(cs.primary.copy(alpha = 0.30f), 300.dp, Modifier.align(Alignment.TopStart).offset((-110).dp, (-60).dp))
-        Blob(cs.tertiary.copy(alpha = 0.22f), 260.dp, Modifier.align(Alignment.CenterEnd).offset(110.dp, 140.dp))
-        Blob(cs.secondary.copy(alpha = 0.16f), 240.dp, Modifier.align(Alignment.BottomStart).offset((-90).dp, 40.dp))
-        content()
-    }
-}
-
-@Composable
 private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
-        color = cs.surfaceContainer.copy(alpha = 0.72f),
+        color = cs.surfaceContainer.copy(alpha = 0.85f), contentColor = cs.onSurface,
         border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f)),
     ) { Column(Modifier.padding(18.dp), content = content) }
 }
@@ -200,10 +224,45 @@ private fun Screen(title: String, subtitle: String? = null, content: @Composable
     }
 }
 
-// ============================================================ Каркас и нижняя панель
+// ============================================================ Заставка с логотипом
 
-private val NAV = listOf("Главная" to Icons.Filled.Home, "Панель" to Icons.Filled.Tune,
-    "Терминал" to Icons.Filled.Terminal, "Настройки" to Icons.Filled.Settings)
+/** Логотип — одноцветная метка: красится в цвет текста темы, поэтому на светлом фоне он тёмный, на тёмном — светлый. */
+@Composable
+fun Splash(onDone: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val pop = remember { Animatable(0.5f) }
+    val fade = remember { Animatable(0f) }
+    val wave = remember { Animatable(0f) }
+    val away = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        coroutineScope {
+            launch { fade.animateTo(1f, tween(380)) }
+            launch { pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 130f)) }
+            launch { wave.animateTo(1f, tween(1200, easing = FastOutSlowInEasing)) }
+        }
+        delay(350)
+        away.animateTo(0f, tween(400))
+        onDone()
+    }
+    val ringColor = cs.primary
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = away.value }.background(cs.background)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(300.dp)) {
+            val k = wave.value
+            drawCircle(ringColor.copy(alpha = (1f - k) * 0.55f), radius = size.minDimension / 2 * (0.35f + 0.65f * k), style = Stroke(3.dp.toPx()))
+        }
+        Image(
+            painterResource(R.drawable.logo_mark), null,
+            Modifier.width(190.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = fade.value },
+            colorFilter = ColorFilter.tint(cs.onBackground),
+        )
+    }
+}
+
+// ============================================================ Каркас и нижняя панель
 
 @Composable
 fun AppScreen(vm: MainVM) {
@@ -214,32 +273,34 @@ fun AppScreen(vm: MainVM) {
     val cs = MaterialTheme.colorScheme
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    Backdrop {
-        Box(Modifier.fillMaxSize().statusBarsPadding()) {
-            Crossfade(vm.tab, label = "tab") { tab ->
-                when (tab) {
-                    0 -> HomeScreen(vm, arch, tree)
-                    1 -> PanelScreen(vm, arch, tree)
-                    2 -> TerminalScreen(vm)
-                    else -> SettingsScreen(vm)
+    Surface(Modifier.fillMaxSize(), color = cs.background, contentColor = cs.onBackground) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                Crossfade(vm.tab, label = "tab") { tab ->
+                    when (tab) {
+                        0 -> HomeScreen(vm, arch, tree)
+                        1 -> PanelScreen(vm, arch, tree)
+                        2 -> TerminalScreen(vm)
+                        else -> SettingsScreen(vm)
+                    }
                 }
             }
-        }
-        AnimatedVisibility(
-            visible = !imeOpen, modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            Box {
-                // мягкое затухание контента под плавающей панелью
-                Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, cs.background.copy(alpha = 0.92f)))))
-                FloatingNav(vm.tab, { vm.tab = it }, Modifier.align(Alignment.BottomCenter))
+            AnimatedVisibility(
+                visible = !imeOpen, modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                Box {
+                    // мягкое затухание контента под плавающей панелью
+                    Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, cs.background.copy(alpha = 0.92f)))))
+                    FloatingNav(vm.tab, { vm.tab = it }, Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
     }
 
     vm.busy?.let {
-        AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text("Подождите") },
+        AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text(t("Подождите", "Please wait")) },
             text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(28.dp)); Spacer(Modifier.width(16.dp)); Text(it) } })
     }
     vm.message?.let {
@@ -249,50 +310,103 @@ fun AppScreen(vm: MainVM) {
         var replace by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = vm::cancelInstall,
-            title = { Text(if (vm.installed) "Обновить бота?" else "Загрузить бота?") },
+            title = { Text(if (vm.installed) t("Обновить бота?", "Update the bot?") else t("Загрузить бота?", "Load the bot?")) },
             text = {
                 Column {
-                    Text("Найдено файлов: ${p.files}." + if (p.hasEnv) "\nКлючи из .env будут перенесены в зашифрованное хранилище, сам файл сохранён не будет." else "")
+                    Text(t("Найдено файлов: ${p.files}.", "Files found: ${p.files}.") +
+                        if (p.hasEnv) t("\nКлючи из .env будут перенесены в зашифрованное хранилище, сам файл сохранён не будет.",
+                            "\nKeys from .env will be moved to encrypted storage; the file itself will not be kept.") else "")
                     if (vm.installed) {
-                        Text("\nПеред обновлением автоматически создаётся снимок текущих файлов — к нему можно откатиться.", color = cs.onSurfaceVariant)
+                        Text(t("\nПеред обновлением автоматически создаётся снимок текущих файлов — к нему можно откатиться.",
+                            "\nA snapshot of the current files is created automatically before the update — you can roll back to it."), color = cs.onSurfaceVariant)
                         if (p.hasData) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(replace, { replace = it })
-                            Text("Заменить данные (база, persona.txt) данными из источника")
+                            Text(t("Заменить данные (база, persona.txt) данными из источника", "Replace data (database, persona.txt) with the source's data"))
                         }
                     }
                 }
             },
-            confirmButton = { Button({ vm.confirmInstall(replace) }) { Text(if (vm.installed) "Обновить" else "Загрузить") } },
-            dismissButton = { TextButton(vm::cancelInstall) { Text("Отмена") } },
+            confirmButton = { Button({ vm.confirmInstall(replace) }) { Text(if (vm.installed) t("Обновить", "Update") else t("Загрузить", "Load")) } },
+            dismissButton = { TextButton(vm::cancelInstall) { Text(t("Отмена", "Cancel")) } },
         )
     }
 }
 
-/** Плавающая панель в стиле Telegram: скруглённая «таблетка» с подсветкой выбранной вкладки. */
+/**
+ * Плавающая панель как в Telegram: «капля»-подсветка скользит между вкладками с пружиной,
+ * растягивается по ходу движения, увеличивается под пальцем, а саму панель можно тянуть пальцем.
+ */
 @Composable
 private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
+    val items = listOf(
+        t("Главная", "Home") to Icons.Filled.Home, t("Панель", "Panel") to Icons.Filled.Tune,
+        t("Терминал", "Terminal") to Icons.Filled.Terminal, t("Настройки", "Settings") to Icons.Filled.Settings,
+    )
+    val n = items.size
+    val pos = remember { Animatable(selected.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(selected, dragging) {
+        if (!dragging) pos.animateTo(selected.toFloat(), spring(dampingRatio = 0.55f, stiffness = 300f))
+    }
+    val grow by animateFloatAsState(if (held || dragging) 1.1f else 1f, spring(dampingRatio = 0.5f, stiffness = 380f), label = "grow")
+    val pillColor = cs.primaryContainer
+
     Surface(
-        modifier.padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding(),
+        modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding(),
         shape = RoundedCornerShape(34.dp),
-        color = cs.surfaceContainerHigh.copy(alpha = 0.86f),
+        color = cs.surfaceContainerHigh.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
         shadowElevation = 12.dp,
     ) {
-        Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            NAV.forEachIndexed { i, (label, icon) ->
-                val sel = i == selected
-                val bg by animateColorAsState(if (sel) cs.primaryContainer else Color.Transparent, label = "navbg")
-                val fg by animateColorAsState(if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant, label = "navfg")
-                val src = remember { MutableInteractionSource() }
-                Column(
-                    Modifier.weight(1f).bounce(src, 0.88f).clip(RoundedCornerShape(28.dp)).background(bg)
-                        .clickable(interactionSource = src, indication = null) { onSelect(i) }
-                        .padding(vertical = 9.dp, horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(icon, label, tint = fg, modifier = Modifier.size(24.dp))
-                    Text(label, color = fg, fontSize = 11.sp, maxLines = 1, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+        Box(
+            Modifier.padding(6.dp).fillMaxWidth()
+                .onSizeChanged { widthPx = it.width.toFloat() }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = { held = true; tryAwaitRelease(); held = false },
+                        onTap = { o -> onSelect(((o.x / widthPx) * n).toInt().coerceIn(0, n - 1)) },
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o ->
+                            dragging = true
+                            scope.launch { pos.snapTo(((o.x / widthPx) * n - 0.5f).coerceIn(0f, (n - 1).toFloat())) }
+                        },
+                        onDragEnd = { dragging = false; onSelect(pos.value.roundToInt().coerceIn(0, n - 1)) },
+                        onDragCancel = { dragging = false },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            scope.launch { pos.snapTo((pos.value + amount / (widthPx / n)).coerceIn(0f, (n - 1).toFloat())) }
+                        },
+                    )
+                },
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                val tabW = size.width / n
+                val dist = min(abs(pos.value - selected), 1f)
+                val dirRight = selected > pos.value
+                val ext = if (dragging) 0f else dist * tabW * 0.5f      // растяжение «капли» в сторону цели
+                val cx = (pos.value + 0.5f) * tabW
+                val half = tabW / 2f * grow - 2.dp.toPx()
+                var left = cx - half
+                var right = cx + half
+                if (dirRight) right += ext else left -= ext
+                val ph = size.height * (1f - 0.08f * dist)               // при движении слегка сплющивается
+                drawRoundRect(pillColor, Offset(left, (size.height - ph) / 2f), Size(right - left, ph), CornerRadius(ph / 2f))
+            }
+            Row(Modifier.fillMaxWidth()) {
+                items.forEachIndexed { i, (label, icon) ->
+                    val close = 1f - min(abs(pos.value - i), 1f)
+                    val fg = lerp(cs.onSurfaceVariant, cs.onPrimaryContainer, close)
+                    Column(Modifier.weight(1f).padding(vertical = 9.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(icon, label, tint = fg, modifier = Modifier.size(24.dp))
+                        Text(label, color = fg, fontSize = 11.sp, maxLines = 1, fontWeight = if (close > 0.5f) FontWeight.SemiBold else FontWeight.Normal)
+                    }
                 }
             }
         }
@@ -302,7 +416,6 @@ private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifi
 // ============================================================ Главная
 
 private fun levelColor(level: String) = when (level) { "good" -> Good; "warn" -> Warn; "slow" -> Slow; else -> Bad }
-private fun aiLevel(ok: Boolean, ms: Double) = if (!ok) "bad" else if (ms < 800) "good" else if (ms < 2000) "warn" else "slow"
 private fun pingLevel(ms: Double?) = if (ms == null) "bad" else if (ms < 250) "good" else if (ms < 600) "warn" else "bad"
 
 @Composable
@@ -315,47 +428,41 @@ private fun InfoRow(color: Color, title: String, value: String) {
 
 private fun uptime(ms: Long): String {
     val m = ms / 60_000
-    return when { m < 1 -> "меньше минуты"; m < 60 -> "$m мин"; m < 1440 -> "${m / 60} ч ${m % 60} мин"; else -> "${m / 1440} д ${(m % 1440) / 60} ч" }
+    return when {
+        m < 1 -> t("меньше минуты", "less than a minute")
+        m < 60 -> t("$m мин", "$m min")
+        m < 1440 -> t("${m / 60} ч ${m % 60} мин", "${m / 60} h ${m % 60} min")
+        else -> t("${m / 1440} д ${(m % 1440) / 60} ч", "${m / 1440} d ${(m % 1440) / 60} h")
+    }
 }
-
-private fun battery(c: Context): Int =
-    (c.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
 private fun memory(c: Context): String {
     val mi = ActivityManager.MemoryInfo()
     (c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
-    return "${mi.availMem shr 20} из ${mi.totalMem shr 20} МБ"
+    return t("${mi.availMem shr 20} из ${mi.totalMem shr 20} МБ", "${mi.availMem shr 20} of ${mi.totalMem shr 20} MB")
 }
 
+/** Кнопка запуска без «засечек»: круг цвета состояния, при запуске по кольцу бежит дуга. Подпись берёт цвет темы, а не цвет кнопки. */
 @Composable
 private fun PowerButton(running: Boolean, starting: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ring by animateColorAsState(if (running) Good else if (starting) Warn else cs.outline, label = "ring")
-    val rot by rememberInfiniteTransition(label = "rot").animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "rot")
+    val rot by rememberInfiniteTransition(label = "rot").animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "rot")
     val src = remember { MutableInteractionSource() }
-    val inner = cs.surfaceContainerHigh
     Box(
-        Modifier.size(240.dp).bounce(src, 0.94f).clip(CircleShape)
+        Modifier.size(210.dp).bounce(src, 0.94f).clip(CircleShape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2
-            val spin = if (starting) rot else 0f
-            for (i in 0 until 60) {
-                val long = i % 5 == 0
-                rotate(degrees = i * 6f + spin, pivot = center) {
-                    drawLine(ring.copy(alpha = if (long) 1f else 0.55f), Offset(center.x, 3.dp.toPx()),
-                        Offset(center.x, (if (long) 22 else 14).dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-                }
-            }
-            drawCircle(inner, radius = r - 36.dp.toPx())
-            drawCircle(ring, radius = r - 36.dp.toPx(), style = Stroke(5.dp.toPx()))
+        Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+            drawCircle(ring.copy(alpha = 0.14f))
+            drawCircle(ring, style = Stroke(6.dp.toPx()))
+            if (starting) drawArc(cs.onBackground, rot, 80f, false, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.PowerSettingsNew, null, Modifier.size(54.dp), tint = if (running) Good else cs.onSurface)
+            Icon(Icons.Filled.PowerSettingsNew, null, Modifier.size(54.dp), tint = if (running) Good else cs.onBackground)
             Spacer(Modifier.height(6.dp))
-            Text(if (running || starting) "Остановить" else "Запустить", fontWeight = FontWeight.SemiBold)
+            Text(if (running || starting) t("Остановить", "Stop") else t("Запустить", "Start"), color = cs.onBackground, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -384,11 +491,11 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val starting = run.active && run.state != "running"
     val title = when {
-        run.running -> "Работает"
-        run.active && run.state == "stopping" -> "Останавливается…"
-        run.active -> "Запуск…"
-        run.state == "error" -> "Ошибка"
-        else -> "Остановлен"
+        run.running -> t("Работает", "Running")
+        run.active && run.state == "stopping" -> t("Останавливается…", "Stopping…")
+        run.active -> t("Запуск…", "Starting…")
+        run.state == "error" -> t("Ошибка", "Error")
+        else -> t("Остановлен", "Stopped")
     }
     val color = when { run.running -> Good; run.active -> Warn; run.state == "error" -> Bad; else -> Slow }
 
@@ -398,44 +505,45 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(APP_NAME, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainer.copy(alpha = 0.8f)) {
-                    Text("v$APP_VERSION", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, color = cs.onSurfaceVariant)
+                Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainer, contentColor = cs.onSurfaceVariant) {
+                    Text("v$APP_VERSION", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp)
                 }
             }
         }
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 PowerButton(run.running, starting, enabled = vm.installed) { if (run.active) vm.stopBot() else vm.startBot() }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("●", color = color); Spacer(Modifier.width(8.dp))
                     Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 }
                 val sub = when {
-                    run.running -> "Аптайм ${uptime(System.currentTimeMillis() - run.since)}"
+                    run.running -> t("Аптайм ", "Uptime ") + uptime(System.currentTimeMillis() - run.since)
                     run.message.isNotBlank() -> run.message
-                    !vm.installed -> "Бот не загружен"
-                    else -> "Нажмите кнопку, чтобы запустить"
+                    !vm.installed -> t("Бот не загружен", "Bot is not loaded")
+                    else -> t("Нажмите кнопку, чтобы запустить", "Tap the button to start")
                 }
                 Text(sub, color = cs.onSurfaceVariant)
             }
         }
         if (!vm.installed) item {
             GlassCard {
-                Text("Приложение пустое", style = MaterialTheme.typography.titleMedium)
-                Text("Загрузите файлы бота: архив .tar.gz или .zip либо папку (в списке источников есть и Termux).", color = cs.onSurfaceVariant)
+                Text(t("Приложение пустое", "The app is empty"), style = MaterialTheme.typography.titleMedium)
+                Text(t("Загрузите файлы бота: архив .tar.gz или .zip либо папку (в списке источников есть и Termux).",
+                    "Load the bot files: a .tar.gz or .zip archive, or a folder (Termux is in the source list too)."), color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BButton("Загрузить архив", onArchive)
-                    BButton("Выбрать папку", onTree, tonal = true)
+                    BButton(t("Загрузить архив", "Load archive"), onArchive)
+                    BButton(t("Выбрать папку", "Pick folder"), onTree, tonal = true)
                 }
             }
         }
         if (run.running) item {
-            SectionCard("Пинг Telegram") {
+            SectionCard(t("Пинг Telegram", "Telegram ping")) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(st?.let { s -> s.ping?.let { "${it.toInt()} мс" } ?: "недоступен" } ?: "измеряю…",
+                    Text(st?.let { s -> s.ping?.let { "${it.toInt()} ${t("мс", "ms")}" } ?: t("недоступен", "unavailable") } ?: t("измеряю…", "measuring…"),
                         style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.weight(1f))
                     Sparkline(vm.pingHistory.toList(), levelColor(pingLevel(st?.ping)), Modifier.width(150.dp).height(44.dp))
@@ -443,17 +551,10 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
             }
         }
         if (run.running) item {
-            SectionCard("Сводка") {
-                InfoRow(Good, "Очередь", "нет")
-                val bat = battery(ctx)
-                InfoRow(if (bat in 0..14) Bad else Good, "Батарея", if (bat >= 0) "$bat %" else "н/д")
-                InfoRow(Good, "Свободная память", memory(ctx))
-                if (run.restarts > 0) InfoRow(Warn, "Перезапусков", run.restarts.toString())
-            }
-        }
-        if (run.running && st != null && st.ai.isNotEmpty()) item {
-            SectionCard("Нейросети") {
-                st.ai.forEach { InfoRow(levelColor(aiLevel(it.ok, it.ms)), it.name, if (it.ok) "${it.ms.toInt()} мс" else "недоступна") }
+            SectionCard(t("Сводка", "Summary")) {
+                InfoRow(Good, t("Очередь", "Queue"), t("нет", "none"))
+                InfoRow(Good, t("Свободная память", "Free memory"), memory(ctx))
+                if (run.restarts > 0) InfoRow(Warn, t("Перезапусков", "Restarts"), run.restarts.toString())
             }
         }
     }
@@ -465,14 +566,16 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
 private fun QuickTile(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val src = remember { MutableInteractionSource() }
+    val fg = if (enabled) cs.onPrimaryContainer else cs.onSurfaceVariant.copy(alpha = 0.5f)
     Surface(
         onClick = onClick, modifier = modifier.height(98.dp).bounce(src, 0.9f), enabled = enabled, shape = RoundedCornerShape(26.dp),
-        color = if (enabled) cs.primaryContainer.copy(alpha = 0.55f) else cs.surfaceContainer.copy(alpha = 0.5f),
+        color = if (enabled) cs.primaryContainer.copy(alpha = 0.7f) else cs.surfaceContainer.copy(alpha = 0.6f),
+        contentColor = fg,
         border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f)), interactionSource = src,
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Icon(icon, null, tint = if (enabled) cs.onPrimaryContainer else cs.onSurfaceVariant.copy(alpha = 0.5f))
-            Text(label, fontWeight = FontWeight.Medium, color = if (enabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f))
+            Icon(icon, null, tint = fg)
+            Text(label, fontWeight = FontWeight.Medium, color = fg)
         }
     }
 }
@@ -482,33 +585,35 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
     BackHandler(enabled = vm.sub) { vm.sub = false }
     if (vm.sub) { KeysFilesScreen(vm, onArchive, onTree); return }
 
-    val run = vm.run
     val cs = MaterialTheme.colorScheme
-    Screen("Панель", "Быстрые команды") {
+    Screen(t("Панель", "Panel"), t("Быстрые команды", "Quick commands")) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile(Icons.Filled.PlayArrow, "Запустить", Modifier.weight(1f), vm.installed && !run.active) { vm.startBot() }
-            QuickTile(Icons.Filled.Stop, "Остановить", Modifier.weight(1f), run.active) { vm.stopBot() }
+            QuickTile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), Modifier.weight(1f), vm.installed) { vm.restartBot() }
+            QuickTile(Icons.Filled.MonitorHeart, t("Статус", "Status"), Modifier.weight(1f)) { vm.showStatus() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile(Icons.Filled.RestartAlt, "Перезапустить", Modifier.weight(1f), vm.installed) { vm.restartBot() }
-            QuickTile(Icons.Filled.Backup, "Копия данных", Modifier.weight(1f), vm.installed) { vm.backupData() }
+            QuickTile(Icons.Filled.Backup, t("Копия данных", "Data backup"), Modifier.weight(1f), vm.installed) { vm.backupData() }
+            QuickTile(Icons.Filled.DeleteSweep, t("Очистить лог", "Clear log"), Modifier.weight(1f)) { vm.clearLog() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile(Icons.Filled.DeleteSweep, "Очистить лог", Modifier.weight(1f)) { vm.clearLog() }
-            if (vm.hasSavedTree) QuickTile(Icons.Filled.FolderOpen, "Обновить из папки", Modifier.weight(1f)) { vm.stageSavedTree() }
-            else QuickTile(Icons.Filled.FolderOpen, if (vm.installed) "Обновить из архива" else "Загрузить архив", Modifier.weight(1f)) { onArchive() }
+            if (vm.hasSavedTree) QuickTile(Icons.Filled.FolderOpen, t("Обновить из папки", "Update from folder"), Modifier.weight(1f)) { vm.stageSavedTree() }
+            else QuickTile(Icons.Filled.FolderOpen,
+                if (vm.installed) t("Обновить из архива", "Update from archive") else t("Загрузить архив", "Load archive"), Modifier.weight(1f)) { onArchive() }
+            Spacer(Modifier.weight(1f))
         }
         val src = remember { MutableInteractionSource() }
         Surface(
             onClick = { vm.sub = true }, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f), shape = RoundedCornerShape(28.dp),
-            color = cs.surfaceContainer.copy(alpha = 0.72f), border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f)), interactionSource = src,
+            color = cs.surfaceContainer.copy(alpha = 0.85f), contentColor = cs.onSurface,
+            border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f)), interactionSource = src,
         ) {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.VpnKey, null, tint = cs.secondary)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Ключи и файлы", style = MaterialTheme.typography.titleMedium)
-                    Text("Файлы бота, откат, ключи, персонаж, копии данных", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                    Text(t("Ключи и файлы", "Keys and files"), style = MaterialTheme.typography.titleMedium)
+                    Text(t("Файлы бота, откат, ключи, персонаж, копии данных", "Bot files, rollback, keys, persona, data backups"),
+                        color = cs.onSurfaceVariant, fontSize = 13.sp)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
             }
@@ -533,52 +638,54 @@ private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Uni
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val src = remember { MutableInteractionSource() }
-                IconButton({ vm.sub = false }, Modifier.bounce(src), interactionSource = src) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
-                Text("Ключи и файлы", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                IconButton({ vm.sub = false }, Modifier.bounce(src), interactionSource = src) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("Назад", "Back")) }
+                Text(t("Ключи и файлы", "Keys and files"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             }
         }
         item {
-            SectionCard("Файлы бота") {
-                Text(if (vm.installed) "Загружены. Обновление делается тем же способом; перед ним создаётся снимок для отката."
-                else "Бот ещё не загружен.", color = cs.onSurfaceVariant)
+            SectionCard(t("Файлы бота", "Bot files")) {
+                Text(if (vm.installed) t("Загружены. Обновление делается тем же способом; перед ним создаётся снимок для отката.",
+                    "Loaded. Update the same way; a rollback snapshot is created first.")
+                else t("Бот ещё не загружен.", "The bot is not loaded yet."), color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BButton(if (vm.installed) "Обновить из архива" else "Загрузить архив", onArchive)
-                    BButton("Папка…", onTree, tonal = true)
+                    BButton(if (vm.installed) t("Обновить из архива", "Update from archive") else t("Загрузить архив", "Load archive"), onArchive)
+                    BButton(t("Папка…", "Folder…"), onTree, tonal = true)
                 }
-                if (vm.hasSavedTree) BButton("Обновить из сохранённой папки", vm::stageSavedTree, Modifier.padding(top = 8.dp), tonal = true)
+                if (vm.hasSavedTree) BButton(t("Обновить из сохранённой папки", "Update from saved folder"), vm::stageSavedTree, Modifier.padding(top = 8.dp), tonal = true)
             }
         }
         if (vm.installed) {
             item {
-                SectionCard("История файлов (откат)") {
-                    if (vm.codeBackups.isEmpty()) Text("Снимков пока нет — они появятся при обновлении.", color = cs.onSurfaceVariant)
+                SectionCard(t("История файлов (откат)", "File history (rollback)")) {
+                    if (vm.codeBackups.isEmpty()) Text(t("Снимков пока нет — они появятся при обновлении.", "No snapshots yet — they appear on update."), color = cs.onSurfaceVariant)
                     vm.codeBackups.forEach { b ->
-                        BackupRow(b, dateFmt.format(Date(b.time)), "Откатить",
-                            onMain = { confirm = "Откатить файлы бота к «${b.label}»? Данные не изменятся." to { vm.rollback(b) } },
+                        BackupRow(b, dateFmt.format(Date(b.time)), t("Откатить", "Roll back"),
+                            onMain = { confirm = t("Откатить файлы бота к «${b.label}»? Данные не изменятся.", "Roll the bot files back to “${tr(b.label)}”? Data stays unchanged.") to { vm.rollback(b) } },
                             onExport = { exportItem = b; exporter.launch("millenium_files_${b.file.name}") },
                             onDelete = { vm.deleteBackup(b) })
                     }
                 }
             }
-            item { SectionCard("Ключи и настройки") { FieldsEditor(vm) } }
+            item { SectionCard(t("Ключи и настройки", "Keys and settings")) { FieldsEditor(vm) } }
             if (vm.scan.usesPersona) item {
-                SectionCard("Персонаж") {
-                    Text("Файл persona.txt. Бот подхватывает правки без перезапуска.", color = cs.onSurfaceVariant)
-                    BButton("Редактировать", { personaDialog = true }, Modifier.padding(top = 8.dp))
+                SectionCard(t("Персонаж", "Persona")) {
+                    Text(t("Файл persona.txt. Бот подхватывает правки без перезапуска.", "The persona.txt file. The bot picks up edits without a restart."), color = cs.onSurfaceVariant)
+                    BButton(t("Редактировать", "Edit"), { personaDialog = true }, Modifier.padding(top = 8.dp))
                 }
             }
             item {
-                SectionCard("Копии данных (база и persona.txt)") {
+                SectionCard(t("Копии данных (база и persona.txt)", "Data backups (database and persona.txt)")) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BButton("Создать копию", vm::backupData)
-                        BButton("Импорт", { importer.launch(arrayOf("*/*")) }, tonal = true)
+                        BButton(t("Создать копию", "Create backup"), vm::backupData)
+                        BButton(t("Импорт", "Import"), { importer.launch(arrayOf("*/*")) }, tonal = true)
                     }
                     Spacer(Modifier.height(8.dp))
-                    if (vm.dataBackups.isEmpty()) Text("Копий пока нет.", color = cs.onSurfaceVariant)
+                    if (vm.dataBackups.isEmpty()) Text(t("Копий пока нет.", "No backups yet."), color = cs.onSurfaceVariant)
                     vm.dataBackups.forEach { b ->
-                        BackupRow(b, dateFmt.format(Date(b.time)), "Восстановить",
-                            onMain = { confirm = "Заменить текущие данные копией «${b.label}»? Текущие сохранятся отдельной копией." to { vm.restoreData(b) } },
+                        BackupRow(b, dateFmt.format(Date(b.time)), t("Восстановить", "Restore"),
+                            onMain = { confirm = t("Заменить текущие данные копией «${b.label}»? Текущие сохранятся отдельной копией.",
+                                "Replace the current data with “${tr(b.label)}”? The current data is saved as a separate backup.") to { vm.restoreData(b) } },
                             onExport = { exportItem = b; exporter.launch("millenium_data_${b.file.name}") },
                             onDelete = { vm.deleteBackup(b) })
                     }
@@ -590,18 +697,18 @@ private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Uni
     if (personaDialog) PersonaDialog(vm) { personaDialog = false }
     confirm?.let { (text, action) ->
         AlertDialog(onDismissRequest = { confirm = null }, text = { Text(text) },
-            confirmButton = { Button({ confirm = null; action() }) { Text("Да") } },
-            dismissButton = { TextButton({ confirm = null }) { Text("Отмена") } })
+            confirmButton = { Button({ confirm = null; action() }) { Text(t("Да", "Yes")) } },
+            dismissButton = { TextButton({ confirm = null }) { Text(t("Отмена", "Cancel")) } })
     }
 }
 
 @Composable
 private fun BackupRow(b: BackupItem, date: String, mainLabel: String, onMain: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(b.label.replaceFirstChar { it.uppercase() })
-        Text("$date · ${b.size / 1024} КБ", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        Text(tr(b.label).replaceFirstChar { it.uppercase() })
+        Text("$date · ${b.size / 1024} ${t("КБ", "KB")}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SmallButton(mainLabel, onMain); SmallButton("Экспорт", onExport); SmallButton("Удалить", onDelete)
+            SmallButton(mainLabel, onMain); SmallButton(t("Экспорт", "Export"), onExport); SmallButton(t("Удалить", "Delete"), onDelete)
         }
     }
 }
@@ -609,22 +716,24 @@ private fun BackupRow(b: BackupItem, date: String, mainLabel: String, onMain: ()
 @Composable
 private fun FieldsEditor(vm: MainVM) {
     val fields = vm.scan.fields
-    if (fields.isEmpty()) { Text("Бот не читает переменные окружения."); return }
+    if (fields.isEmpty()) { Text(t("Бот не читает переменные окружения.", "The bot does not read environment variables.")); return }
     val edits = remember(vm.scan, vm.installed) { mutableStateMapOf<String, String>().apply { fields.forEach { put(it.name, vm.fieldValue(it)) } } }
-    Text("Показаны только параметры, которые реально читает код бота. Секреты хранятся зашифрованно и не показываются.",
+    Text(t("Показаны только параметры, которые реально читает код бота. Секреты хранятся зашифрованно и не показываются.",
+        "Only parameters the bot code really reads are shown. Secrets are stored encrypted and never displayed."),
         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     fields.forEach { f ->
         val saved = f.name in vm.configured
         OutlinedTextField(
             value = edits[f.name].orEmpty(), onValueChange = { edits[f.name] = it },
-            label = { Text(f.label + if (f.required) " *" else "") },
-            placeholder = { Text(if (f.secret) (if (saved) "сохранён — введите новый, чтобы заменить" else "не задан") else "по умолчанию из кода") },
+            label = { Text(tr(f.label) + if (f.required) " *" else "") },
+            placeholder = { Text(if (f.secret) (if (saved) t("сохранён — введите новый, чтобы заменить", "saved — type a new one to replace") else t("не задан", "not set"))
+                else t("по умолчанию из кода", "default from the code")) },
             singleLine = true, shape = RoundedCornerShape(18.dp),
             visualTransformation = if (f.secret) PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
     }
-    BButton("Сохранить", { vm.saveFields(edits.toMap()) }, Modifier.padding(top = 12.dp))
+    BButton(t("Сохранить", "Save"), { vm.saveFields(edits.toMap()) }, Modifier.padding(top = 12.dp))
 }
 
 @Composable
@@ -634,12 +743,44 @@ private fun PersonaDialog(vm: MainVM, onClose: () -> Unit) {
         onDismissRequest = onClose,
         title = { Text("persona.txt") },
         text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 420.dp)) },
-        confirmButton = { Button({ vm.savePersona(text); onClose() }) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClose) { Text("Отмена") } },
+        confirmButton = { Button({ vm.savePersona(text); onClose() }) { Text(t("Сохранить", "Save")) } },
+        dismissButton = { TextButton(onClose) { Text(t("Отмена", "Cancel")) } },
     )
 }
 
 // ============================================================ Терминал
+
+private val TermBg = Color.Black
+private val TermText = Color(0xFFE4E4E4)
+private val TermDim = Color(0xFF9A9A9A)
+private val TermPink = Color(0xFFFF8FC8)
+private val TermBlue = Color(0xFF8AB4FF)
+
+/** Строка терминала. Разметка статуса: §g/§y/§o/§r — цветная точка, §h — заголовок, §- — линия. */
+@Composable
+private fun TermLine(l: String) {
+    when {
+        l.startsWith("§h ") -> Text(l.drop(3), color = TermPink, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+        l.startsWith("§-") -> Box(Modifier.padding(vertical = 4.dp).width(190.dp).height(1.dp).background(TermPink.copy(alpha = 0.7f)))
+        l.length > 2 && l[0] == '§' && l[1] in "gyor" && l[2] == ' ' -> {
+            val dot = when (l[1]) { 'g' -> Good; 'y' -> Warn; 'o' -> Slow; else -> Bad }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("● ", color = dot, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text(l.drop(3), color = TermText, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
+        else -> {
+            val col = when {
+                " ERROR " in l || " CRITICAL " in l || l.startsWith("Traceback") -> Bad
+                " WARNING " in l -> Warn
+                l.startsWith("$ ") -> TermBlue
+                l.startsWith("—") -> TermPink
+                else -> TermText
+            }
+            Text(l, color = col, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+    }
+}
 
 @Composable
 fun TerminalScreen(vm: MainVM) {
@@ -662,48 +803,41 @@ fun TerminalScreen(vm: MainVM) {
     val send = { vm.runCommand(input); input = ""; follow = true }
 
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp).padding(bottom = if (imeOpen) 8.dp else 108.dp)) {
-        Text("Терминал", Modifier.padding(start = 6.dp, top = 12.dp, bottom = 6.dp),
+        Text(t("Терминал", "Terminal"), Modifier.padding(start = 6.dp, top = 12.dp, bottom = 6.dp),
             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf("Все", "Предупр.", "Ошибки").forEachIndexed { i, t -> FilterChip(filter == i, { filter = i }, { Text(t, fontSize = 12.sp) }) }
+            listOf(t("Все", "All"), t("Предупр.", "Warnings"), t("Ошибки", "Errors")).forEachIndexed { i, tx ->
+                FilterChip(filter == i, { filter = i }, { Text(tx, fontSize = 12.sp) })
+            }
             Spacer(Modifier.weight(1f))
-            FilterChip(follow, { follow = !follow }, { Text("Авто↓", fontSize = 12.sp) })
+            FilterChip(follow, { follow = !follow }, { Text(t("Авто↓", "Auto↓"), fontSize = 12.sp) })
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Поиск по логу") },
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(t("Поиск по логу", "Search the log")) },
             singleLine = true, shape = RoundedCornerShape(24.dp))
         Row {
-            SmallButton("Копировать") { clip.setText(AnnotatedString(lines.joinToString("\n"))) }
-            SmallButton("Очистить") { vm.clearLog() }
+            SmallButton(t("Копировать", "Copy")) { clip.setText(AnnotatedString(lines.joinToString("\n") { it.removePrefix("§h ").removePrefix("§-") })) }
+            SmallButton(t("Очистить", "Clear")) { vm.clearLog() }
         }
-        Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = cs.surfaceContainer.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f))) {
-            if (lines.isEmpty()) Text("Пока пусто. Вывод бота появится здесь после запуска. Введите help, чтобы увидеть команды.",
-                Modifier.padding(16.dp), color = cs.onSurfaceVariant)
+        Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = TermBg, contentColor = TermText,
+            border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.35f))) {
+            if (lines.isEmpty()) Text(t("Пока пусто. Вывод бота появится здесь после запуска. Введите help, чтобы увидеть команды.",
+                "Empty for now. The bot output appears here after it starts. Type help to see the commands."),
+                Modifier.padding(16.dp), color = TermDim)
             LazyColumn(state = state, contentPadding = PaddingValues(12.dp)) {
-                items(lines.size) { i ->
-                    val l = lines[i]
-                    val col = when {
-                        " ERROR " in l || " CRITICAL " in l || l.startsWith("Traceback") -> Bad
-                        " WARNING " in l -> Warn
-                        l.startsWith("$ ") -> cs.primary
-                        l.startsWith("—") -> cs.secondary
-                        else -> cs.onSurface
-                    }
-                    Text(l, color = col, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp)
-                }
+                items(lines.size) { i -> TermLine(lines[i]) }
             }
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                input, { input = it }, Modifier.weight(1f), placeholder = { Text("Команда (help)") }, singleLine = true,
+                input, { input = it }, Modifier.weight(1f), placeholder = { Text(t("Команда (help)", "Command (help)")) }, singleLine = true,
                 shape = RoundedCornerShape(28.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
             )
             Spacer(Modifier.width(8.dp))
             val src = remember { MutableInteractionSource() }
             FilledIconButton({ send() }, Modifier.size(52.dp).bounce(src, 0.85f), interactionSource = src) {
-                Icon(Icons.AutoMirrored.Filled.Send, "Отправить")
+                Icon(Icons.AutoMirrored.Filled.Send, t("Отправить", "Send"))
             }
         }
     }
@@ -719,39 +853,145 @@ private fun SwitchRow(text: String, value: Boolean, onChange: (Boolean) -> Unit)
 }
 
 @Composable
+private fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { i, tx -> FilterChip(selected == i, { onSelect(i) }, { Text(tx, fontSize = 13.sp, maxLines = 1) }, Modifier.weight(1f)) }
+    }
+}
+
+private val SWATCH_HUES = listOf(215f, 185f, 150f, 50f, 28f, 0f, 330f, 265f)
+
+@Composable
+private fun AppearanceCard() {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val canDynamic = Build.VERSION.SDK_INT >= 31
+    SectionCard(t("Внешний вид", "Appearance")) {
+        Text(t("Тема", "Theme"), color = cs.onSurfaceVariant, fontSize = 13.sp)
+        ChipRow(listOf(t("Как в системе", "System"), t("Светлая", "Light"), t("Тёмная", "Dark")), Look.theme) {
+            Look.theme = it; Prefs.set(ctx, "theme", it.toString())
+        }
+        Spacer(Modifier.height(10.dp))
+        if (canDynamic) SwitchRow(t("Цвета из обоев (Material You)", "Wallpaper colors (Material You)"), Look.dynamic) {
+            Look.dynamic = it; Prefs.set(ctx, "dynamic", if (it) "1" else "0")
+        }
+        val custom = !(canDynamic && Look.dynamic)
+        Text(t("Свой цвет", "Accent color") + if (!custom) t(" (включится, когда выключены цвета из обоев)", " (used when wallpaper colors are off)") else "",
+            color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            SWATCH_HUES.forEach { h ->
+                val sel = custom && abs(Look.hue - h) < 1f
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(Color.hsl(h, 0.8f, 0.58f))
+                        .then(if (sel) Modifier.border(3.dp, cs.onBackground, CircleShape) else Modifier)
+                        .clickable { Look.hue = h; Look.dynamic = false; Prefs.set(ctx, "hue", h.toString()); Prefs.set(ctx, "dynamic", "0") },
+                )
+            }
+        }
+        Slider(
+            value = Look.hue, onValueChange = { Look.hue = it; Look.dynamic = false },
+            onValueChangeFinished = { Prefs.set(ctx, "hue", Look.hue.toString()); Prefs.set(ctx, "dynamic", "0") },
+            valueRange = 0f..360f,
+        )
+        SwitchRow(t("Чёрный фон в тёмной теме (AMOLED)", "Pure black background in dark theme (AMOLED)"), Look.amoled) {
+            Look.amoled = it; Prefs.set(ctx, "amoled", if (it) "1" else "0")
+        }
+    }
+}
+
+@Composable
+private fun LanguageCard() {
+    val ctx = LocalContext.current
+    val codes = listOf("system", "ru", "en")
+    SectionCard(t("Язык", "Language")) {
+        ChipRow(listOf(t("Как в системе", "System"), "Русский", "English"), codes.indexOf(Lang.code).coerceAtLeast(0)) {
+            Lang.code = codes[it]; Prefs.set(ctx, "lang", codes[it])
+        }
+    }
+}
+
+@Composable
+private fun IconChoice(i: Int, selected: Boolean, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val round = i < 2
+    val bg = when (i) { 0 -> Color.White; 1 -> Color.Black; 2 -> Color(0xFFD9DEE8); else -> Color(0xFF2A2F3A) }
+    val fg = when (i) { 0, 2 -> LogoNavy; else -> Color.White }
+    val shape = if (round) CircleShape else RoundedCornerShape(14.dp)
+    val src = remember { MutableInteractionSource() }
+    Column(modifier.bounce(src, 0.9f).clickable(interactionSource = src, indication = null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(62.dp).clip(shape).background(bg)
+                .border(if (selected) 3.dp else 1.dp, if (selected) cs.primary else cs.outline.copy(alpha = 0.4f), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(painterResource(R.drawable.logo_mark), null, Modifier.width(40.dp), colorFilter = ColorFilter.tint(fg))
+        }
+        Text(label, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+            color = if (selected) cs.primary else cs.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun IconCard() {
+    val ctx = LocalContext.current
+    val labels = listOf(t("Белый", "White"), t("Чёрный", "Black"), t("Без фона, тёмный", "No bg, dark"), t("Без фона, светлый", "No bg, light"))
+    SectionCard(t("Значок приложения", "App icon")) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            labels.forEachIndexed { i, l ->
+                IconChoice(i, Look.icon == i, l, Modifier.weight(1f)) {
+                    Look.icon = i; Prefs.set(ctx, "icon", i.toString())
+                    runCatching { IconSwitcher.apply(ctx, i) }
+                }
+            }
+        }
+        Text(t("Варианты «без фона» показываются без подложки и маски — лаунчер может добавить свою. Значок на рабочем столе обновляется не сразу; закреплённый ярлык старого значка может пропасть — добавьте новый.",
+            "The “no bg” variants have no backing or mask — your launcher may add its own. The home-screen icon may take a moment to update; a pinned shortcut of the old icon may disappear — add a new one."),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
 fun SettingsScreen(vm: MainVM) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    Screen("Настройки") {
-        SectionCard("Режим работы") {
-            Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(true, {}); Text("На этом телефоне") }
-            Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(false, {}, enabled = false); Text("На сервере (скоро)", color = cs.onSurfaceVariant) }
+    Screen(t("Настройки", "Settings")) {
+        AppearanceCard()
+        LanguageCard()
+        IconCard()
+        SectionCard(t("Режим работы", "Run mode")) {
+            Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(true, {}); Text(t("На этом телефоне", "On this phone")) }
+            Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(false, {}, enabled = false); Text(t("На сервере (скоро)", "On a server (soon)"), color = cs.onSurfaceVariant) }
         }
-        SectionCard("Фоновая работа") {
-            SwitchRow("Автозапуск после перезагрузки", vm.flag("autostart", false)) { vm.setFlag("autostart", it) }
-            SwitchRow("Автоперезапуск при падении", vm.flag("autorestart", true)) { vm.setFlag("autorestart", it) }
-            SwitchRow("Не давать процессору засыпать (WakeLock)", vm.flag("wakelock", true)) { vm.setFlag("wakelock", it) }
-            Text("Изменения вступают в силу при следующем запуске бота.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+        SectionCard(t("Фоновая работа", "Background work")) {
+            SwitchRow(t("Автозапуск после перезагрузки", "Autostart after reboot"), vm.flag("autostart", false)) { vm.setFlag("autostart", it) }
+            SwitchRow(t("Автоперезапуск при падении", "Auto-restart on crash"), vm.flag("autorestart", true)) { vm.setFlag("autorestart", it) }
+            SwitchRow(t("Не давать процессору засыпать (WakeLock)", "Keep the CPU awake (WakeLock)"), vm.flag("wakelock", true)) { vm.setFlag("wakelock", it) }
+            Text(t("Изменения вступают в силу при следующем запуске бота.", "Changes take effect the next time the bot starts."), color = cs.onSurfaceVariant, fontSize = 12.sp)
         }
-        SectionCard("Чтобы Android не убивал бота") {
-            Text("1. Нажмите «Батарея» и разрешите работу без ограничений.\n" +
+        SectionCard(t("Чтобы Android не убивал бота", "Keep Android from killing the bot")) {
+            Text(t("1. Нажмите «Батарея» и разрешите работу без ограничений.\n" +
                 "2. На Xiaomi / HyperOS: Настройки → Приложения → $APP_NAME → Автозапуск (включить) и Экономия энергии → «Нет ограничений».\n" +
                 "3. В списке недавних приложений закрепите $APP_NAME (замок).\n" +
-                "Отключайте «Оптимизацию батареи» и для режима экономии заряда.", fontSize = 14.sp)
+                "Отключайте «Оптимизацию батареи» и для режима экономии заряда.",
+                "1. Tap “Battery” and allow unrestricted background work.\n" +
+                "2. On Xiaomi / HyperOS: Settings → Apps → $APP_NAME → Autostart (on) and Battery saver → “No restrictions”.\n" +
+                "3. Lock $APP_NAME in the recent apps list.\n" +
+                "Also turn off battery optimization for power-saving mode."), fontSize = 14.sp)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BButton("Батарея", {
+                BButton(t("Батарея", "Battery"), {
                     runCatching {
                         ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
                     }
                 })
-                BButton("О приложении", {
+                BButton(t("О приложении", "App info"), {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
                 }, tonal = true)
             }
         }
-        SectionCard("О приложении") {
-            Text("$APP_NAME v$APP_VERSION · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nКод бота в приложение не встроен: он загружается из архива или папки.")
+        SectionCard(t("О приложении", "About")) {
+            Text(t("$APP_NAME v$APP_VERSION · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nКод бота в приложение не встроен: он загружается из архива или папки.",
+                "$APP_NAME v$APP_VERSION · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nThe bot code is not built into the app: it is loaded from an archive or a folder."))
         }
     }
 }
