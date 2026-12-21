@@ -34,9 +34,15 @@ jobs:
         with:
           name: millenium-core
           path: millenium-core.apk
+      - name: Версия и описание релиза
+        run: |
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
+          awk -v v="$V" '/^## /{p=($2==v)} p' app/src/main/assets/CHANGELOG.md > release-notes.md
       - name: Publish release (APK для скачивания с телефона)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Millenium Core 0.3.2 (сборка ${{ github.run_number }})
+          name: Millenium Core ${{ env.APP_VERSION }} (сборка ${{ github.run_number }})
+          body_path: release-notes.md
           files: millenium-core.apk

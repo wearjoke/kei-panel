@@ -51,9 +51,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.RestartAlt
@@ -595,8 +602,9 @@ private fun QuickTile(icon: ImageVector, label: String, modifier: Modifier, enab
 
 @Composable
 fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
-    BackHandler(enabled = vm.sub) { vm.sub = false }
+    BackHandler(enabled = vm.sub || vm.sub2) { vm.sub = false; vm.sub2 = false }
     if (vm.sub) { KeysFilesScreen(vm, onArchive, onTree); return }
+    if (vm.sub2) { ExtraCommandsScreen(vm); return }
 
     val cs = MaterialTheme.colorScheme
     // Базовые команды есть всегда. Остальные появляются, только если у бота есть свои скрипты (status.sh и подобные).
@@ -611,16 +619,32 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
         val updLabel = if (vm.installed) t("Обновить из архива", "Update from archive") else t("Загрузить архив", "Load archive")
         tiles += Tile(Icons.Filled.FolderOpen, updLabel, true) { onArchive() }
     }
-    vm.scripts.sortedBy { if (it.kind == "status") 0 else 1 }.forEach { sc ->
-        tiles += Tile(if (sc.kind == "status") Icons.Filled.MonitorHeart else Icons.Filled.Terminal, sc.label, true) {
-            if (sc.kind == "status") vm.showStatus() else vm.runScript(sc)
-        }
-    }
+    // «Статус» — только если у бота есть status.sh; остальные скрипты бота уходят в «Доп. команды».
+    if (vm.scripts.any { it.kind == "status" }) tiles += Tile(Icons.Filled.MonitorHeart, t("Статус", "Status"), true) { vm.showStatus() }
+    val hasExtra = vm.scripts.any { it.kind != "status" }
     Screen(t("Панель", "Panel"), t("Быстрые команды", "Quick commands")) {
         tiles.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { tl -> QuickTile(tl.icon, tl.label, Modifier.weight(1f), tl.enabled, tl.onClick) }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (hasExtra) {
+            val srcX = remember { MutableInteractionSource() }
+            Surface(
+                onClick = { vm.sub2 = true }, modifier = Modifier.fillMaxWidth().bounce(srcX, 0.96f), shape = RoundedCornerShape(28.dp),
+                color = cs.surfaceContainer.copy(alpha = 0.85f), contentColor = cs.onSurface,
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f)), interactionSource = srcX,
+            ) {
+                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Terminal, null, tint = cs.secondary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t("Доп. команды", "Extra commands"), style = MaterialTheme.typography.titleMedium)
+                        Text(t("Скрипты, встроенные в бота", "Scripts built into the bot"), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+                }
             }
         }
         val src = remember { MutableInteractionSource() }
@@ -638,6 +662,25 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                         color = cs.onSurfaceVariant, fontSize = 13.sp)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtraCommandsScreen(vm: MainVM) {
+    val extra = vm.scripts.filter { it.kind != "status" }
+    Screen(t("Доп. команды", "Extra commands"), t("Скрипты бота: запускаются прямо здесь", "Bot scripts: run right here")) {
+        val src = remember { MutableInteractionSource() }
+        TextButton({ vm.sub2 = false }, Modifier.bounce(src), interactionSource = src) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
+            Spacer(Modifier.width(6.dp))
+            Text(t("Назад", "Back"))
+        }
+        extra.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { sc -> QuickTile(Icons.Filled.Terminal, sc.label, Modifier.weight(1f), true) { vm.runScript(sc) } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -863,10 +906,6 @@ private fun ansiText(src: String): AnnotatedString = buildAnnotatedString {
 private class LogoCell(val ch: Char, val color: Color)
 private class Logo(val cols: Int, val rows: List<List<LogoCell>>)
 
-/** Основной цвет логотипа — им красятся заголовки и подписи статуса. */
-private fun dominantColor(logo: Logo): Color? =
-    logo.rows.flatten().filter { it.ch != ' ' }.groupingBy { it.color }.eachCount().maxByOrNull { it.value }?.key
-
 /** logo.ansi → сетка символов ▀ ▄ █ с цветом (в этом файле только цвет символа, без фона). */
 private fun parseLogo(lines: List<String>): Logo {
     val rows = lines.map { ln ->
@@ -910,29 +949,23 @@ private fun LogoView(logo: Logo, unit: androidx.compose.ui.unit.Dp) {
     }
 }
 
-/** Статус бота: логотип слева, строки справа; на узком экране — логотип сверху (как в status.py). */
+private class LogoRows(val rows: List<String>)
+
+private val ansiRe = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+
+/** Строка логотипа: после удаления ANSI остаются только пробелы и блоки ▀▄█ (хотя бы один блок). */
+private fun isLogoRow(l: String): Boolean {
+    val p = l.replace(ansiRe, "")
+    return p.isNotBlank() && p.all { it == ' ' || it == '▀' || it == '▄' || it == '█' }
+}
+
+/** Логотип из вывода скрипта: рисуется канвой, на узком экране сжимается по ширине. */
 @Composable
-private fun StatusBlock(info: List<String>, logos: List<List<String>>) {
+private fun LogoRowsView(rows: List<String>) {
+    val logo = remember(rows) { parseLogo(rows) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val unit = 5.dp
-        val avail = maxWidth.value
-        val infoW = (info.maxOfOrNull { it.length } ?: 0) * 7.4f
-        val parsed = remember(logos) { logos.map { parseLogo(it) } }
-        val accent = parsed.firstNotNullOfOrNull { dominantColor(it) } ?: TermText
-        val side = parsed.firstOrNull { it.cols * unit.value + 12f + infoW <= avail }
-        val top = parsed.firstOrNull { it.cols * unit.value <= avail }
-        if (side != null) {
-            Row {
-                LogoView(side, unit)
-                Spacer(Modifier.width(12.dp))
-                Column { info.forEach { TermLine(it, accent) } }
-            }
-        } else {
-            Column {
-                if (top != null) { LogoView(top, unit); Spacer(Modifier.height(8.dp)) }
-                info.forEach { TermLine(it, accent) }
-            }
-        }
+        val unit = minOf(5.dp, maxWidth / maxOf(logo.cols, 1))
+        LogoView(logo, unit)
     }
 }
 
@@ -986,16 +1019,17 @@ fun TerminalScreen(vm: MainVM) {
             else -> true
         }
     }
-    // Блок статуса (между «§logo» и «§end») рисуется целиком: логотип + строки.
+    // Подряд идущие строки логотипа (≥3) рисуются одной картинкой; остальное — обычные строки (цвета ANSI берутся из скрипта).
     val entries = ArrayList<Any>()
-    var block: ArrayList<String>? = null
-    for (ln in lines) {
-        if (ln == "§logo") block = ArrayList()
-        else if (ln == "§end") { block?.let { entries.add(it) }; block = null }
-        else if (block != null) block.add(ln)
-        else entries.add(ln)
+    val pend = ArrayList<String>()
+    fun flushLogo() {
+        if (pend.size >= 3) entries.add(LogoRows(ArrayList(pend))) else entries.addAll(pend)
+        pend.clear()
     }
-    block?.let { entries.addAll(it) }
+    for (ln in lines) {
+        if (isLogoRow(ln)) pend.add(ln) else { flushLogo(); entries.add(ln) }
+    }
+    flushLogo()
     val state = rememberLazyListState()
     LaunchedEffect(entries.size, follow) { if (follow && entries.isNotEmpty()) state.scrollToItem(entries.lastIndex) }
     val send = { vm.runCommand(input); input = ""; follow = true }
@@ -1013,7 +1047,7 @@ fun TerminalScreen(vm: MainVM) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(t("Поиск по логу", "Search the log")) },
             singleLine = true, shape = RoundedCornerShape(24.dp))
         Row {
-            SmallButton(t("Копировать", "Copy")) { clip.setText(AnnotatedString(lines.filter { it != "§logo" && it != "§end" }.joinToString("\n") { it.removePrefix("§h ").removePrefix("§-").replace("\u0001", "") })) }
+            SmallButton(t("Копировать", "Copy")) { clip.setText(AnnotatedString(lines.joinToString("\n") { it.replace(ansiRe, "").removePrefix("§h ").removePrefix("§-").replace("\u0001", "") })) }
             SmallButton(t("Очистить", "Clear")) { vm.clearLog() }
         }
         Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = TermBg, contentColor = TermText,
@@ -1024,11 +1058,7 @@ fun TerminalScreen(vm: MainVM) {
             LazyColumn(state = state, contentPadding = PaddingValues(12.dp)) {
                 items(entries.size) { i ->
                     val e = entries[i]
-                    if (e is String) TermLine(e)
-                    else {
-                        @Suppress("UNCHECKED_CAST")
-                        StatusBlock(e as List<String>, vm.logos)
-                    }
+                    if (e is String) TermLine(e) else if (e is LogoRows) LogoRowsView(e.rows)
                 }
             }
         }
@@ -1159,6 +1189,8 @@ private fun IconCard() {
 fun SettingsScreen(vm: MainVM) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    BackHandler(enabled = vm.about) { vm.about = false }
+    if (vm.about) { AboutScreen(vm); return }
     Screen(t("Настройки", "Settings")) {
         AppearanceCard()
         LanguageCard()
@@ -1194,9 +1226,103 @@ fun SettingsScreen(vm: MainVM) {
                 }, tonal = true)
             }
         }
-        SectionCard(t("О приложении", "About")) {
-            Text(t("$APP_NAME v$APP_VERSION · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nКод бота в приложение не встроен: он загружается из архива или папки.",
-                "$APP_NAME v$APP_VERSION · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nThe bot code is not built into the app: it is loaded from an archive or a folder."))
+        val srcA = remember { MutableInteractionSource() }
+        Surface(
+            onClick = { vm.about = true }, modifier = Modifier.fillMaxWidth().bounce(srcA, 0.96f), shape = RoundedCornerShape(28.dp),
+            color = cs.surfaceContainer.copy(alpha = 0.85f), contentColor = cs.onSurface,
+            border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f)), interactionSource = srcA,
+        ) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Info, null, tint = cs.secondary)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t("О приложении", "About"), style = MaterialTheme.typography.titleMedium)
+                    Text("$APP_NAME v$APP_VERSION · " + t("обновления, история версий", "updates, version history"), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AboutScreen(vm: MainVM) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    LaunchedEffect(Unit) { if (!vm.updChecked && !vm.updBusy) vm.checkUpdates() }
+    val open = { url: String -> runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }; Unit }
+    val notes = remember(vm.remoteLog, vm.localLog) { Updates.parseChangelog(vm.remoteLog ?: vm.localLog ?: "") }
+    val info = vm.updInfo
+    Screen(t("О приложении", "About")) {
+        val src = remember { MutableInteractionSource() }
+        TextButton({ vm.about = false }, Modifier.bounce(src), interactionSource = src) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
+            Spacer(Modifier.width(6.dp))
+            Text(t("Назад", "Back"))
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(painterResource(R.drawable.logo_mark), null, Modifier.width(72.dp), colorFilter = ColorFilter.tint(cs.onBackground))
+            Spacer(Modifier.height(10.dp))
+            Text(APP_NAME, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text("v$APP_VERSION", color = cs.onSurfaceVariant)
+            Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", color = cs.onSurfaceVariant, fontSize = 12.sp)
+        }
+        SectionCard(t("Обновления", "Updates")) {
+            when {
+                vm.updBusy -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(t("Проверяю обновления…", "Checking for updates…"))
+                }
+                vm.updError != null -> Text(t("Не удалось проверить: ", "Could not check: ") + vm.updError, color = cs.error)
+                info != null && Updates.isNewer(info.version, APP_VERSION) -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Download, null, tint = cs.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(t("Доступна версия ", "Version available: ") + info.version, fontWeight = FontWeight.SemiBold)
+                            if (info.date.isNotBlank()) Text(info.date, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    BButton(t("Скачать", "Download"), { open(info.apk ?: info.url) })
+                    Text(t("Скачайте APK и установите поверх: данные и настройки сохранятся.", "Download the APK and install it over the current one: data and settings are kept."),
+                        color = cs.onSurfaceVariant, fontSize = 12.sp)
+                }
+                info != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.CheckCircle, null, tint = cs.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Text(t("У вас последняя версия", "You have the latest version"))
+                }
+                else -> Text(t("Ещё не проверялось", "Not checked yet"), color = cs.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+            BButton(t("Проверить обновления", "Check for updates"), { vm.checkUpdates() }, tonal = true, enabled = !vm.updBusy)
+        }
+        SectionCard(t("Репозиторий", "Repository")) {
+            Text(Updates.REPO_URL, color = cs.primary, modifier = Modifier.clickable { open(Updates.REPO_URL) })
+            Text(t("Приложение для личного пользования. Код бота в него не встроен: он загружается из архива или папки.",
+                "A personal app. The bot code is not built in: it is loaded from an archive or a folder."), color = cs.onSurfaceVariant, fontSize = 13.sp)
+        }
+        SectionCard(t("История изменений", "Changelog")) {
+            if (notes.isEmpty()) Text(t("Нет данных", "No data"), color = cs.onSurfaceVariant)
+            notes.forEach { n ->
+                var exp by remember(n.version) { mutableStateOf(n.version == APP_VERSION) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { exp = !exp }.padding(vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("v${n.version}", fontWeight = FontWeight.SemiBold)
+                        if (n.version == APP_VERSION) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(t("текущая", "current"), color = cs.primary, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (n.date.isNotBlank()) Text(n.date, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                        Icon(if (exp) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = cs.onSurfaceVariant)
+                    }
+                    if (exp) n.items.forEach { Text("•  $it", Modifier.padding(top = 4.dp, start = 4.dp), fontSize = 14.sp) }
+                }
+            }
         }
     }
 }

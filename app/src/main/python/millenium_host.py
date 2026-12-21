@@ -217,7 +217,7 @@ def run_script(bot_dir: str, target: str, args: str, env_json: str) -> str:
     global _secrets
     env = json.loads(env_json)
     os.environ.update(env)
-    os.environ["COLUMNS"] = "60"
+    os.environ["COLUMNS"] = "50"   # узко: логотип выводится сверху, строки статуса — под ним
     _secrets = [v for k, v in env.items() if v and len(v) >= 6 and re.search(r"TOKEN|KEY|SECRET|PASS", k)]
     path = os.path.realpath(os.path.join(bot_dir, target))
     if not path.startswith(os.path.realpath(bot_dir) + os.sep) or not os.path.isfile(path):

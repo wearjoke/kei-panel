@@ -1,4 +1,4 @@
-# millenium-core (Millenium Core v0.3.2)
+# millenium-core (Millenium Core v0.4)
 
 Личное приложение-оболочка для Telegram-бота: запуск в фоне, панель управления, терминал и настройки.
 Код бота в APK не входит — его загружают из архива (.tar.gz / .zip) или из папки.

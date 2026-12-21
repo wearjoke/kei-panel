@@ -27,7 +27,6 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var botVersion by mutableStateOf<String?>(null)               // версия бота (VERSION или имя архива)
     var changelog by mutableStateOf<String?>(null)                // CHANGELOG.md бота
     var scripts by mutableStateOf<List<BotScript>>(emptyList())   // status.sh и подобные скрипты бота
-    var logos by mutableStateOf<List<List<String>>>(emptyList())  // логотип из logo.ansi, если его использует статус
     var configured by mutableStateOf<Set<String>>(emptySet())      // у каких секретов есть сохранённое значение
     var codeBackups by mutableStateOf<List<BackupItem>>(emptyList())
     var dataBackups by mutableStateOf<List<BackupItem>>(emptyList())
@@ -37,6 +36,14 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
     val log = mutableStateListOf<String>()
     var flagsVersion by mutableStateOf(0)
+    var sub2 by mutableStateOf(false)                      // открыт подраздел «Доп. команды»
+    var about by mutableStateOf(false)                     // открыт экран «О приложении»
+    var localLog by mutableStateOf<String?>(null)          // CHANGELOG.md приложения (из APK)
+    var remoteLog by mutableStateOf<String?>(null)         // CHANGELOG.md приложения с GitHub
+    var updInfo by mutableStateOf<AppRelease?>(null)       // последний релиз на GitHub
+    var updBusy by mutableStateOf(false)
+    var updError by mutableStateOf<String?>(null)
+    var updChecked by mutableStateOf(false)
     var sub by mutableStateOf(false)                       // открыт подраздел «Ключи и файлы»
     val pingHistory = mutableStateListOf<Float>()          // для мини-графика на главной
     val localOut = mutableStateListOf<String>()            // ввод и ответы команд терминала
@@ -77,10 +84,10 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun refreshFiles() {
         installed = BotFiles.isInstalled(c)
         scan = if (installed) EnvScanner.scanBot(c) else Scan(emptyList(), false)
+        if (localLog == null) localLog = runCatching { c.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() } }.getOrNull()
         botVersion = if (installed) BotFiles.currentVersion(c) else null
         changelog = if (installed) BotFiles.changelog(c) else null
         scripts = if (installed) BotScripts.scan(c) else emptyList()
-        logos = if (installed) BotScripts.logos(c, scripts) else emptyList()
         configured = scan.fields.filter { SecretStore.has(c, it.name) }.map { it.name }.toSet()
         codeBackups = BotFiles.list(c, "code")
         dataBackups = BotFiles.list(c, "data")
@@ -205,8 +212,26 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         while (localOut.size > 200) localOut.removeAt(0)
     }
 
-    /** Кнопка «Статус» на панели: открыть терминал и вывести статус. */
-    fun showStatus() { tab = 2; runCommand("status") }
+    /** Кнопка «Статус» на панели: открыть терминал и запустить status.sh бота. Без скрипта статуса нет. */
+    /** Проверка обновлений приложения на GitHub. */
+    fun checkUpdates() = viewModelScope.launch(Dispatchers.IO) {
+        updBusy = true
+        updError = null
+        try {
+            updInfo = Updates.fetchLatest()
+            runCatching { remoteLog = Updates.fetchChangelog() }
+        } catch (e: Throwable) {
+            updError = e.message ?: e.javaClass.simpleName
+        } finally {
+            updBusy = false
+            updChecked = true
+        }
+    }
+
+    fun showStatus() {
+        val sc = scripts.firstOrNull { it.kind == "status" }
+        if (sc == null) { tab = 2; term(t("У бота нет status.sh", "The bot has no status.sh")) } else runScript(sc)
+    }
 
     fun restartBot() {
         if (!installed) { term(t("Бот не загружен", "Bot is not loaded")); return }
@@ -216,60 +241,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun loadAvg(): String = runCatching {
-        File("/proc/loadavg").readText().trim().split(" ")[0]
-    }.getOrNull() ?: t("н/д", "n/a")
-
-    /** Статус в том же виде, что показывает status.py в Termux. Строки с разметкой: §g/§y/§o/§r — цветная точка, §h — заголовок, §- — линия. */
-    fun statusLines(): List<String> {
-        val r = run
-        val st = status
-        val out = ArrayList<String>()
-        if (logos.isNotEmpty()) out += "§logo"
-        out += "§h " + t("Состояние бота", "Bot status")
-        out += "§-"
-        val proc = when {
-            r.running -> "§g " + t("Процесс: запущен", "Process: running")
-            r.active -> "§y " + t("Процесс: запуск/остановка", "Process: starting/stopping")
-            r.state == "error" -> "§r " + t("Процесс: ошибка", "Process: error") + " (${r.message})"
-            else -> "§r " + t("Процесс: остановлен", "Process: stopped")
-        }
-        out += proc
-        val la = loadAvg()
-        out += (if (la == t("н/д", "n/a")) "§y " else "§g ") + t("Загружен: ", "Load: ") + la
-        val ping = st?.ping
-        val pingLvl = if (ping == null) "r" else if (ping < 250) "g" else if (ping < 600) "y" else "r"
-        out += "§$pingLvl " + t("Пинг: ", "Ping: ") + (ping?.let { String.format(java.util.Locale.US, "%.1f", it) + t(" мс", " ms") } ?: t("недоступен", "unavailable"))
-        val time = st?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(it.ts)) } ?: "—"
-        out += "§g " + t("Очередь: нет | ", "Queue: none | ") + time
-        if (r.restarts > 0) out += "§y " + t("Перезапусков: ", "Restarts: ") + r.restarts
-        if (st != null && st.ai.isNotEmpty()) {
-            out += ""
-            out += "§h " + t("Нейросети", "Neural networks")
-            st.ai.forEach {
-                val lvl = if (!it.ok) "r" else if (it.ms < 800) "g" else if (it.ms < 2000) "y" else "o"
-                out += "§$lvl ${it.name}: " + if (it.ok) String.format(java.util.Locale.US, "%.1f", it.ms) + t(" мс", " ms") else t("недоступна", "unavailable")
-            }
-        } else if (!r.running) {
-            out += ""
-            out += t("Нейросети: данных нет — бот не запущен.", "Neural networks: no data — the bot is not running.")
-        }
-        // подпись до двоеточия окрашивается цветом логотипа (в разделе нейросетей — нет)
-        var heads = 0
-        var ai = false
-        for (i in out.indices) {
-            val l = out[i]
-            if (l.startsWith("§h ")) { heads++; if (heads >= 2) ai = true }
-            else if (!ai && l.length > 3 && l[0] == '§' && l[1] in "gyor") {
-                val k = l.indexOf(": ")
-                if (k > 0) out[i] = l.substring(0, k) + "\u0001" + l.substring(k)
-            }
-        }
-        if (logos.isNotEmpty()) out += "§end"
-        return out
-    }
-
-    /** Любой скрипт бота (кроме status.sh): запускаем его python-файл прямо в приложении и показываем вывод. */
+    /** Скрипт бота (status.sh, check.sh…): запускаем его python-файл прямо в приложении и показываем вывод в терминале. */
     fun runScript(sc: BotScript) {
         tab = 2
         term("$ ./${sc.file}")
@@ -279,7 +251,10 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(c))
-                val envJson = org.json.JSONObject(EnvScanner.buildEnv(c) as Map<*, *>).toString()
+                val envObj = org.json.JSONObject(EnvScanner.buildEnv(c) as Map<*, *>)
+                envObj.put("MILLENIUM_CORE", "1")                                   // скрипты бота могут узнать, что они в приложении
+                envObj.put("MILLENIUM_BOT_RUNNING", if (run.active) "1" else "0")
+                val envJson = envObj.toString()
                 val out = com.chaquo.python.Python.getInstance().getModule("millenium_host")
                     .callAttr("run_script", P.bot(c).absolutePath, target, sc.args, envJson).toString()
                 Redactor.clean(c, out).trimEnd().lines().forEach { term(it) }
@@ -301,13 +276,16 @@ class MainVM(app: Application) : AndroidViewModel(app) {
                 if (!installed) term(t("Бот не загружен", "Bot is not loaded")) else if (run.active) term(t("Уже запущен", "Already running")) else { startBot(); term(t("Запускаю…", "Starting…")) }
             "stop", "стоп" -> if (run.active) { stopBot(); term(t("Останавливаю…", "Stopping…")) } else term(t("Уже остановлен", "Already stopped"))
             "restart", "рестарт" -> { term(t("Перезапускаю…", "Restarting…")); restartBot() }
-            "status", "статус" -> statusLines().forEach { term(it) }
+            "status", "статус" -> {
+                val sc = scripts.firstOrNull { it.kind == "status" }
+                if (sc == null) term(t("У бота нет status.sh", "The bot has no status.sh")) else runScript(sc)
+            }
             "backup", "копия" -> { term(t("Создаю копию данных…", "Creating data backup…")); backupData() }
             "clear", "очистить" -> clearLog()
             else -> {
                 val sh = scripts.firstOrNull { it.file == cmd.removePrefix("./") || it.file.removeSuffix(".sh") == cmd.lowercase() }
                 if (sh == null) term(t("Неизвестная команда. Введите help.", "Unknown command. Type help."))
-                else if (sh.kind == "status") statusLines().forEach { term(it) } else runScript(sh)
+                else runScript(sh)
             }
         }
     }

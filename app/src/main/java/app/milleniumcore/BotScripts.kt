@@ -27,18 +27,4 @@ object BotScripts {
             BotScript(f.name, label, if (status) "status" else "run", target, args)
         }
     }
-
-    /** Логотип из logo.ansi — только если им пользуется скрипт статуса (status.sh / status.py). Несколько размеров разделены строкой @@. */
-    fun logos(c: Context, scripts: List<BotScript>): List<List<String>> {
-        val st = scripts.firstOrNull { it.kind == "status" } ?: return emptyList()
-        val dir = P.bot(c)
-        val used = listOfNotNull(File(dir, st.file), st.target?.let { File(dir, it) })
-            .any { f -> runCatching { "logo.ansi" in f.readText() }.getOrDefault(false) }
-        if (!used) return emptyList()
-        val f = File(dir, "logo.ansi")
-        if (!f.isFile) return emptyList()
-        return runCatching {
-            f.readText().split("\n@@\n").map { it.trim('\n') }.filter { it.isNotBlank() }.map { it.split("\n") }
-        }.getOrDefault(emptyList())
-    }
 }
