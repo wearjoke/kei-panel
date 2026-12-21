@@ -24,6 +24,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var status by mutableStateOf<StatusData?>(null)
     var installed by mutableStateOf(false)
     var scan by mutableStateOf(Scan(emptyList(), false))
+    var botVersion by mutableStateOf<String?>(null)               // версия бота (VERSION или имя архива)
+    var changelog by mutableStateOf<String?>(null)                // CHANGELOG.md бота
     var scripts by mutableStateOf<List<BotScript>>(emptyList())   // status.sh и подобные скрипты бота
     var logos by mutableStateOf<List<List<String>>>(emptyList())  // логотип из logo.ansi, если его использует статус
     var configured by mutableStateOf<Set<String>>(emptySet())      // у каких секретов есть сохранённое значение
@@ -75,6 +77,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun refreshFiles() {
         installed = BotFiles.isInstalled(c)
         scan = if (installed) EnvScanner.scanBot(c) else Scan(emptyList(), false)
+        botVersion = if (installed) BotFiles.currentVersion(c) else null
+        changelog = if (installed) BotFiles.changelog(c) else null
         scripts = if (installed) BotScripts.scan(c) else emptyList()
         logos = if (installed) BotScripts.logos(c, scripts) else emptyList()
         configured = scan.fields.filter { SecretStore.has(c, it.name) }.map { it.name }.toSet()
@@ -249,6 +253,17 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         } else if (!r.running) {
             out += ""
             out += t("Нейросети: данных нет — бот не запущен.", "Neural networks: no data — the bot is not running.")
+        }
+        // подпись до двоеточия окрашивается цветом логотипа (в разделе нейросетей — нет)
+        var heads = 0
+        var ai = false
+        for (i in out.indices) {
+            val l = out[i]
+            if (l.startsWith("§h ")) { heads++; if (heads >= 2) ai = true }
+            else if (!ai && l.length > 3 && l[0] == '§' && l[1] in "gyor") {
+                val k = l.indexOf(": ")
+                if (k > 0) out[i] = l.substring(0, k) + "\u0001" + l.substring(k)
+            }
         }
         if (logos.isNotEmpty()) out += "§end"
         return out

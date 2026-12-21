@@ -39,6 +39,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -507,10 +509,17 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(APP_NAME, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
+                Text(APP_NAME, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                vm.botVersion?.let { bv ->
+                    Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainer, contentColor = cs.onSurfaceVariant) {
+                        Text(bv, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 110.dp), fontSize = 12.sp,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainer, contentColor = cs.onSurfaceVariant) {
-                    Text("v$APP_VERSION", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp)
+                    Text("v$APP_VERSION", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
@@ -638,6 +647,7 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
 private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
     val dateFmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     var personaDialog by remember { mutableStateOf(false) }
+    var changelogDialog by remember { mutableStateOf(false) }
     var exportItem by remember { mutableStateOf<BackupItem?>(null) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val item = exportItem
@@ -660,6 +670,7 @@ private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Uni
                 Text(if (vm.installed) t("Загружены. Обновление делается тем же способом; перед ним создаётся снимок для отката.",
                     "Loaded. Update the same way; a rollback snapshot is created first.")
                 else t("Бот ещё не загружен.", "The bot is not loaded yet."), color = cs.onSurfaceVariant)
+                vm.botVersion?.let { Text(t("Версия бота: ", "Bot version: ") + it, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp)) }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BButton(if (vm.installed) t("Обновить из архива", "Update from archive") else t("Загрузить архив", "Load archive"), onArchive)
@@ -668,12 +679,19 @@ private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Uni
                 if (vm.hasSavedTree) BButton(t("Обновить из сохранённой папки", "Update from saved folder"), vm::stageSavedTree, Modifier.padding(top = 8.dp), tonal = true)
             }
         }
+        if (vm.installed && vm.changelog != null) item {
+            SectionCard(t("История изменений бота", "Bot changelog")) {
+                Text(vm.changelog.orEmpty().lines().firstOrNull { it.isNotBlank() }?.trimStart('#', ' ').orEmpty(), color = cs.onSurfaceVariant, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                BButton(t("Открыть", "Open"), { changelogDialog = true }, Modifier.padding(top = 8.dp))
+            }
+        }
         if (vm.installed) {
             item {
                 SectionCard(t("История файлов (откат)", "File history (rollback)")) {
                     if (vm.codeBackups.isEmpty()) Text(t("Снимков пока нет — они появятся при обновлении.", "No snapshots yet — they appear on update."), color = cs.onSurfaceVariant)
                     vm.codeBackups.forEach { b ->
-                        BackupRow(b, dateFmt.format(Date(b.time)), t("Откатить", "Roll back"),
+                        BackupRow(b, dateFmt.format(Date(b.time)), b.version, t("Откатить", "Roll back"),
                             onMain = { confirm = t("Откатить файлы бота к «${b.label}»? Данные не изменятся.", "Roll the bot files back to “${tr(b.label)}”? Data stays unchanged.") to { vm.rollback(b) } },
                             onExport = { exportItem = b; exporter.launch("millenium_files_${b.file.name}") },
                             onDelete = { vm.deleteBackup(b) })
@@ -696,7 +714,7 @@ private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Uni
                     Spacer(Modifier.height(8.dp))
                     if (vm.dataBackups.isEmpty()) Text(t("Копий пока нет.", "No backups yet."), color = cs.onSurfaceVariant)
                     vm.dataBackups.forEach { b ->
-                        BackupRow(b, dateFmt.format(Date(b.time)), t("Восстановить", "Restore"),
+                        BackupRow(b, dateFmt.format(Date(b.time)), null, t("Восстановить", "Restore"),
                             onMain = { confirm = t("Заменить текущие данные копией «${b.label}»? Текущие сохранятся отдельной копией.",
                                 "Replace the current data with “${tr(b.label)}”? The current data is saved as a separate backup.") to { vm.restoreData(b) } },
                             onExport = { exportItem = b; exporter.launch("millenium_data_${b.file.name}") },
@@ -708,6 +726,7 @@ private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Uni
     }
 
     if (personaDialog) PersonaDialog(vm) { personaDialog = false }
+    if (changelogDialog) ChangelogDialog(vm.changelog.orEmpty()) { changelogDialog = false }
     confirm?.let { (text, action) ->
         AlertDialog(onDismissRequest = { confirm = null }, text = { Text(text) },
             confirmButton = { Button({ confirm = null; action() }) { Text(t("Да", "Yes")) } },
@@ -716,9 +735,10 @@ private fun KeysFilesScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Uni
 }
 
 @Composable
-private fun BackupRow(b: BackupItem, date: String, mainLabel: String, onMain: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit) {
+private fun BackupRow(b: BackupItem, date: String, version: String?, mainLabel: String, onMain: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(tr(b.label).replaceFirstChar { it.uppercase() })
+        if (version != null) Text(t("Версия бота: ", "Bot version: ") + version, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Text("$date · ${b.size / 1024} ${t("КБ", "KB")}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             SmallButton(mainLabel, onMain); SmallButton(t("Экспорт", "Export"), onExport); SmallButton(t("Удалить", "Delete"), onDelete)
@@ -747,6 +767,31 @@ private fun FieldsEditor(vm: MainVM) {
         )
     }
     BButton(t("Сохранить", "Save"), { vm.saveFields(edits.toMap()) }, Modifier.padding(top = 12.dp))
+}
+
+/** Простой показ markdown: заголовки, списки, без вложенной разметки. */
+@Composable
+private fun ChangelogDialog(text: String, onClose: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(t("История изменений бота", "Bot changelog")) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                text.lines().forEach { raw ->
+                    val l = raw.trimEnd().replace("**", "").replace("`", "")
+                    when {
+                        l.isBlank() -> Spacer(Modifier.height(6.dp))
+                        l.startsWith("## ") -> Text(l.drop(3), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium, color = cs.secondary)
+                        l.startsWith("# ") -> Text(l.drop(2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        l.startsWith("- ") || l.startsWith("* ") -> Text("• " + l.drop(2), Modifier.padding(top = 3.dp), fontSize = 14.sp)
+                        else -> Text(l, fontSize = 14.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("OK") } },
+    )
 }
 
 @Composable
@@ -818,6 +863,10 @@ private fun ansiText(src: String): AnnotatedString = buildAnnotatedString {
 private class LogoCell(val ch: Char, val color: Color)
 private class Logo(val cols: Int, val rows: List<List<LogoCell>>)
 
+/** Основной цвет логотипа — им красятся заголовки и подписи статуса. */
+private fun dominantColor(logo: Logo): Color? =
+    logo.rows.flatten().filter { it.ch != ' ' }.groupingBy { it.color }.eachCount().maxByOrNull { it.value }?.key
+
 /** logo.ansi → сетка символов ▀ ▄ █ с цветом (в этом файле только цвет символа, без фона). */
 private fun parseLogo(lines: List<String>): Logo {
     val rows = lines.map { ln ->
@@ -869,18 +918,19 @@ private fun StatusBlock(info: List<String>, logos: List<List<String>>) {
         val avail = maxWidth.value
         val infoW = (info.maxOfOrNull { it.length } ?: 0) * 7.4f
         val parsed = remember(logos) { logos.map { parseLogo(it) } }
+        val accent = parsed.firstNotNullOfOrNull { dominantColor(it) } ?: TermText
         val side = parsed.firstOrNull { it.cols * unit.value + 12f + infoW <= avail }
         val top = parsed.firstOrNull { it.cols * unit.value <= avail }
         if (side != null) {
             Row {
                 LogoView(side, unit)
                 Spacer(Modifier.width(12.dp))
-                Column { info.forEach { TermLine(it) } }
+                Column { info.forEach { TermLine(it, accent) } }
             }
         } else {
             Column {
                 if (top != null) { LogoView(top, unit); Spacer(Modifier.height(8.dp)) }
-                info.forEach { TermLine(it) }
+                info.forEach { TermLine(it, accent) }
             }
         }
     }
@@ -888,15 +938,22 @@ private fun StatusBlock(info: List<String>, logos: List<List<String>>) {
 
 /** Строка терминала. Разметка статуса: §g/§y/§o/§r — цветная точка, §h — заголовок, §- — линия. */
 @Composable
-private fun TermLine(l: String) {
+private fun TermLine(l: String, accent: Color = TermText) {
     when {
-        l.startsWith("§h ") -> Text(l.drop(3), color = TermPink, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
-        l.startsWith("§-") -> Box(Modifier.padding(vertical = 4.dp).width(190.dp).height(1.dp).background(TermPink.copy(alpha = 0.7f)))
+        l.startsWith("§h ") -> Text(l.drop(3), color = accent, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+        l.startsWith("§-") -> Box(Modifier.padding(vertical = 4.dp).width(190.dp).height(1.dp).background(accent.copy(alpha = 0.7f)))
         l.length > 2 && l[0] == '§' && l[1] in "gyor" && l[2] == ' ' -> {
             val dot = when (l[1]) { 'g' -> Good; 'y' -> Warn; 'o' -> Slow; else -> Bad }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("● ", color = dot, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                Text(l.drop(3), color = TermText, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
+                val body = l.drop(3)
+                val k = body.indexOf('\u0001')
+                if (k >= 0) {
+                    Text(buildAnnotatedString {
+                        withStyle(SpanStyle(color = accent)) { append(body.substring(0, k)) }
+                        withStyle(SpanStyle(color = TermText)) { append(body.substring(k + 1)) }
+                    }, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
+                } else Text(body, color = TermText, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
         '\u001B' in l -> Text(ansiText(l), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
@@ -956,7 +1013,7 @@ fun TerminalScreen(vm: MainVM) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(t("Поиск по логу", "Search the log")) },
             singleLine = true, shape = RoundedCornerShape(24.dp))
         Row {
-            SmallButton(t("Копировать", "Copy")) { clip.setText(AnnotatedString(lines.joinToString("\n") { it.removePrefix("§h ").removePrefix("§-") })) }
+            SmallButton(t("Копировать", "Copy")) { clip.setText(AnnotatedString(lines.filter { it != "§logo" && it != "§end" }.joinToString("\n") { it.removePrefix("§h ").removePrefix("§-").replace("\u0001", "") })) }
             SmallButton(t("Очистить", "Clear")) { vm.clearLog() }
         }
         Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = TermBg, contentColor = TermText,

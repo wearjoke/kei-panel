@@ -2,6 +2,7 @@ package app.milleniumcore
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
@@ -13,11 +14,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-data class BackupItem(val file: File, val label: String, val time: Long, val size: Long)
-data class Pending(val root: File, val files: Int, val hasData: Boolean, val hasEnv: Boolean, val fromTree: Boolean)
+data class BackupItem(val file: File, val label: String, val time: Long, val size: Long, val version: String? = null)
+data class Pending(val root: File, val files: Int, val hasData: Boolean, val hasEnv: Boolean, val fromTree: Boolean, val version: String = "")
 data class Report(
     val files: Int, val envSet: List<String>, val envSkipped: List<String>,
     val snapshot: String?, val dataReplaced: Boolean, val first: Boolean,
@@ -48,7 +50,18 @@ object BotFiles {
 
     // ---------- чтение источника во временную папку ----------
 
+    private fun displayName(c: Context, uri: Uri): String? = runCatching {
+        c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur ->
+            if (cur.moveToFirst()) cur.getString(0) else null
+        }
+    }.getOrNull()
+
+    /** Имя источника без расширений архива: «kei_bot_2026.tar.gz» → «kei_bot_2026». */
+    private fun cleanName(n: String): String =
+        n.removeSuffix(".gz").removeSuffix(".tar").removeSuffix(".zip").removeSuffix(".tgz").trim()
+
     fun stageArchive(c: Context, uri: Uri): Pending {
+        val srcName = displayName(c, uri)?.let { cleanName(it) } ?: ""
         val dir = P.stage(c).also { it.deleteRecursively(); it.mkdirs() }
         val raw = c.contentResolver.openInputStream(uri) ?: error(t("Не удалось открыть файл", "Cannot open the file"))
         BufferedInputStream(raw).use { ins ->
@@ -71,14 +84,14 @@ object BotFiles {
                 else -> error(t("Нужен архив .tar.gz или .zip", "A .tar.gz or .zip archive is required"))
             }
         }
-        return finishStage(dir, false)
+        return finishStage(dir, false, srcName)
     }
 
     fun stageTree(c: Context, tree: Uri): Pending {
         val dir = P.stage(c).also { it.deleteRecursively(); it.mkdirs() }
         val doc = DocumentFile.fromTreeUri(c, tree) ?: error(t("Папка недоступна", "Folder is not accessible"))
         copyTree(c, doc, dir)
-        return finishStage(dir, true)
+        return finishStage(dir, true, doc.name?.let { cleanName(it) } ?: "")
     }
 
     private fun copyTree(c: Context, doc: DocumentFile, dest: File) {
@@ -108,10 +121,17 @@ object BotFiles {
         FileOutputStream(out).use { ins.copyTo(it) }
     }
 
-    private fun finishStage(stage: File, tree: Boolean): Pending {
+    private fun readVersionFile(dir: File): String? {
+        val f = dir.listFiles()?.firstOrNull { it.isFile && it.name.lowercase() in setOf("version", "version.txt") } ?: return null
+        return runCatching { f.readLines().firstOrNull { it.isNotBlank() }?.trim()?.take(40) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun finishStage(stage: File, tree: Boolean, srcName: String): Pending {
         val root = findRoot(stage) ?: run { stage.deleteRecursively(); error(t("В источнике не найден bot.py", "bot.py not found in the source")) }
         val files = root.walkTopDown().filter { it.isFile && it.name != ".env" }.toList()
-        return Pending(root, files.size, files.any { isData(it.relativeTo(root).path) }, File(root, ".env").isFile, tree)
+        // версия бота: файл VERSION, а если его нет — название архива (или папки)
+        val version = readVersionFile(root) ?: srcName
+        return Pending(root, files.size, files.any { isData(it.relativeTo(root).path) }, File(root, ".env").isFile, tree, version)
     }
 
     private fun findRoot(stage: File): File? {
@@ -155,6 +175,7 @@ object BotFiles {
                 count++
             }
             pruneEmptyDirs(bot)
+            runCatching { File(bot, ".mc_version").writeText(p.version) }     // версия попадает и в снимки для отката
         } catch (e: Exception) {
             snap?.let { runCatching { restoreCode(c, it, false) } }
             throw e
@@ -197,6 +218,28 @@ object BotFiles {
     // ---------- копии данных ----------
 
     private fun dataFiles(bot: File) = bot.walkTopDown().filter { it.isFile && isData(it.relativeTo(bot).path) }.toList()
+
+    /** Версия установленного бота: метка при установке, иначе файл VERSION в папке бота. */
+    fun currentVersion(c: Context): String? {
+        val bot = P.bot(c)
+        val mark = runCatching { File(bot, ".mc_version").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+        return mark ?: readVersionFile(bot)
+    }
+
+    /** История изменений бота: CHANGELOG.md (или CHANGES.md, если он есть вместо него). */
+    fun changelog(c: Context): String? {
+        val bot = P.bot(c)
+        val f = bot.listFiles()?.firstOrNull { it.isFile && it.name.lowercase() == "changelog.md" }
+            ?: bot.listFiles()?.firstOrNull { it.isFile && it.name.lowercase() == "changes.md" } ?: return null
+        return runCatching { f.readText() }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun zipVersion(z: File): String? = runCatching {
+        ZipFile(z).use { zf ->
+            val e = zf.getEntry(".mc_version") ?: zf.getEntry("VERSION") ?: zf.getEntry("version.txt")
+            e?.let { zf.getInputStream(it).bufferedReader().readLines().firstOrNull { l -> l.isNotBlank() }?.trim()?.take(40) }
+        }
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     fun hasData(c: Context) = dataFiles(P.bot(c)).isNotEmpty()
 
@@ -241,7 +284,8 @@ object BotFiles {
     fun list(c: Context, kind: String): List<BackupItem> =
         P.backups(c, kind).listFiles { f -> f.name.endsWith(".zip") }.orEmpty()
             .sortedByDescending { it.name }
-            .map { BackupItem(it, it.name.substringAfter("__").removeSuffix(".zip").replace('_', ' '), it.lastModified(), it.length()) }
+            .map { BackupItem(it, it.name.substringAfter("__").removeSuffix(".zip").replace('_', ' '), it.lastModified(), it.length(),
+                if (kind == "code") zipVersion(it) else null) }
 
     private fun prune(c: Context, kind: String) {
         list(c, kind).drop(KEEP).forEach { it.file.delete() }
