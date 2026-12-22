@@ -10,7 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -45,6 +47,11 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var updBusy by mutableStateOf(false)
     var updError by mutableStateOf<String?>(null)
     var updChecked by mutableStateOf(false)
+    var dlState by mutableStateOf(0)                       // загрузка обновления: 0 нет, 1 идёт, 2 пауза, 3 готово
+    var dlBytes by mutableStateOf(0L)
+    var dlTotal by mutableStateOf(0L)
+    var dlError by mutableStateOf<String?>(null)
+    private var dlJob: Job? = null
     var sub by mutableStateOf(false)                       // открыт подраздел «Ключи и файлы»
     val pingHistory = mutableStateListOf<Float>()          // для мини-графика на главной
     val localOut = mutableStateListOf<String>()            // ввод и ответы команд терминала
@@ -215,11 +222,57 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     /** Кнопка «Статус» на панели: открыть терминал и запустить status.sh бота. Без скрипта статуса нет. */
     /** Проверка обновлений приложения на GitHub. */
+    /** Подхватывает уже скачанный (или недокачанный) файл обновления. */
+    private fun syncDl(info: AppRelease) {
+        if (dlState == 1) return
+        if (!Updates.isNewer(info.version, APP_VERSION)) { UpdateDl.cleanOld(c, ""); dlState = 0; return }
+        val f = UpdateDl.file(c, info.version)
+        UpdateDl.cleanOld(c, info.version)
+        dlTotal = info.size
+        if (f.exists() && info.size > 0 && f.length() == info.size) { dlBytes = info.size; dlState = 3 }
+        else if (f.exists() && f.length() > 0) { dlBytes = f.length(); dlState = 2 }
+        else { dlBytes = 0; dlState = 0 }
+    }
+
+    /** Кнопка обновления: загрузить / пауза / продолжить / установить. */
+    fun updateButton() {
+        val info = updInfo ?: return
+        when (dlState) {
+            1 -> { dlJob?.cancel(); dlState = 2 }
+            3 -> when (UpdateDl.install(c, UpdateDl.file(c, info.version))) {
+                1 -> message = t("Разрешите установку из этого приложения и нажмите «Установить» ещё раз.", "Allow installs from this app, then tap “Install” again.")
+                2 -> { UpdateDl.file(c, info.version).delete(); dlState = 0; dlBytes = 0
+                    message = t("Файл обновления повреждён. Скачайте его заново.", "The update file is damaged. Download it again.") }
+                else -> {}
+            }
+            else -> {
+                val url = info.apk
+                if (url == null) { dlError = t("В релизе нет APK-файла", "The release has no APK file"); return }
+                dlError = null
+                dlState = 1
+                val f = UpdateDl.file(c, info.version)
+                if (dlTotal == 0L) dlTotal = info.size
+                dlJob = viewModelScope.launch(Dispatchers.IO) {
+                    try {
+                        UpdateDl.download(url, f) { b, tot -> dlBytes = b; if (tot > 0) dlTotal = tot }
+                        dlState = 3
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        dlError = e.message ?: e.javaClass.simpleName
+                        dlState = 2
+                    }
+                }
+            }
+        }
+    }
+
     fun checkUpdates() = viewModelScope.launch(Dispatchers.IO) {
         updBusy = true
         updError = null
         try {
             updInfo = Updates.fetchLatest()
+            updInfo?.let { syncDl(it) }
             runCatching { remoteLog = Updates.fetchChangelog() }
         } catch (e: Throwable) {
             updError = e.message ?: e.javaClass.simpleName

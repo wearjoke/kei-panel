@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,7 +18,11 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
@@ -78,6 +83,17 @@ fun styledScheme(base: ColorScheme, style: Int, dark: Boolean): ColorScheme = wh
     else -> base
 }
 
+/** Свечение сверху экрана (как на странице «О системе» в HyperOS). */
+fun glowBrush(style: Int, cs: ColorScheme): Brush? {
+    val dark = cs.background.luminance() < 0.5f
+    val c = when (style) {
+        1 -> if (dark) Color(0xFF6A3BD0).copy(alpha = 0.55f) else Color(0xFF9B7BFF).copy(alpha = 0.30f)
+        2 -> cs.primary.copy(alpha = if (dark) 0.30f else 0.18f)
+        else -> return null
+    }
+    return Brush.radialGradient(listOf(c, Color.Transparent), center = Offset(540f, 0f), radius = 1100f)
+}
+
 /** Карточка-переход в подраздел настроек. */
 @Composable
 fun NavCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
@@ -100,7 +116,7 @@ fun NavCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) 
 }
 
 @Composable
-private fun BackRow(onBack: () -> Unit) {
+internal fun BackRow(onBack: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     TextButton(onBack, Modifier.bounce(src), interactionSource = src) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
@@ -137,6 +153,8 @@ private fun StylePreview(style: Int) {
         CompositionLocalProvider(LocalStyle provides style) {
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = sc.background, contentColor = sc.onBackground,
                 border = BorderStroke(1.dp, sc.outline.copy(alpha = 0.3f))) {
+                Box(Modifier.fillMaxWidth()) {
+                    glowBrush(style, sc)?.let { g -> Box(Modifier.matchParentSize().background(g)) }
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(APP_NAME, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -145,7 +163,7 @@ private fun StylePreview(style: Int) {
                         }
                     }
                     GlassCard {
-                        Text(t("Карточка", "Card"), style = MaterialTheme.typography.titleMedium, color = sc.secondary)
+                        Text(t("Карточка", "Card"), style = MaterialTheme.typography.titleMedium, color = if (style == 1) sc.onSurface else sc.secondary)
                         Text(t("Так выглядят разделы и настройки", "This is how sections and settings look"), color = sc.onSurfaceVariant, fontSize = 13.sp)
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,6 +176,7 @@ private fun StylePreview(style: Int) {
                         QuickTile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), Modifier.weight(1f)) {}
                         QuickTile(Icons.Filled.Backup, t("Копия данных", "Data backup"), Modifier.weight(1f)) {}
                     }
+                }
                 }
             }
         }
@@ -172,9 +191,9 @@ fun StyleScreen(vm: MainVM) {
         BackRow { vm.sub3 = 0 }
         StyleOption("Millenium You", t("Стиль Material You: цвета из обоев, мягкие карточки с обводкой", "Material You style: wallpaper colors, soft outlined cards"),
             pending == 0) { pending = 0 }
-        StyleOption("Hyper Millenium", t("Стиль HyperOS: чёрный фон, плоские серые карточки, синий акцент", "HyperOS style: black background, flat gray cards, blue accent"),
+        StyleOption("Hyper Millenium", t("Стиль HyperOS: чёрный фон, фиолетовое свечение сверху, серые карточки, синий акцент, кнопки-пилюли", "HyperOS style: black background, purple glow on top, gray cards, blue accent, pill buttons"),
             pending == 1) { pending = 1 }
-        StyleOption("Millenium You+", t("Среднее: цвета Material You и плоские карточки HyperOS", "In between: Material You colors with flat HyperOS-like cards"),
+        StyleOption("Millenium You+", t("Среднее: цвета Material You, свечение акцентным цветом, плоские карточки и кнопки-пилюли", "In between: Material You colors, accent glow, flat cards and pill buttons"),
             pending == 2) { pending = 2 }
         Text(t("Предпросмотр", "Preview"), Modifier.padding(start = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         StylePreview(pending)
@@ -189,42 +208,59 @@ fun StyleScreen(vm: MainVM) {
 
 // ============================================================ Пасхалки
 
-class Egg(val id: String, val ru: String, val en: String, val emoji: String, val particles: List<String>,
+class Egg(val id: String, val ru: String, val en: String, val emoji: String, val bulbs: List<Color>, val dot: Color, val rise: Boolean,
           val startM: Int, val startD: Int, val endM: Int, val endD: Int, val periodRu: String, val periodEn: String)
 
 class EggState(val id: String) {
     var mode by mutableIntStateOf(0)            // 0 — по дате, 1 — всегда включена, 2 — выключена
-    var particles by mutableStateOf(true)       // падающие частицы
+    var particles by mutableStateOf(true)       // снег (искры)
+    var garland by mutableStateOf(true)         // гирлянда
+    var around by mutableStateOf(true)          // гирлянда и по бокам, а не только сверху
     var banner by mutableStateOf(true)          // поздравление на главной
     var tint by mutableStateOf(true)            // праздничные цвета
-    var density by mutableFloatStateOf(0.5f)    // сколько частиц
-    var speed by mutableFloatStateOf(0.5f)      // скорость падения
+    var density by mutableFloatStateOf(0.5f)    // сколько снежинок
+    var speed by mutableFloatStateOf(0.4f)      // скорость
+    var blink by mutableFloatStateOf(0.5f)      // мерцание гирлянды
 
     fun load(c: Context) {
         mode = Prefs.get(c, "egg_${id}_mode", "0").toIntOrNull() ?: 0
         particles = Prefs.get(c, "egg_${id}_particles", "1") == "1"
+        garland = Prefs.get(c, "egg_${id}_garland", "1") == "1"
+        around = Prefs.get(c, "egg_${id}_around", "1") == "1"
         banner = Prefs.get(c, "egg_${id}_banner", "1") == "1"
         tint = Prefs.get(c, "egg_${id}_tint", "1") == "1"
         density = Prefs.get(c, "egg_${id}_density", "0.5").toFloatOrNull() ?: 0.5f
-        speed = Prefs.get(c, "egg_${id}_speed", "0.5").toFloatOrNull() ?: 0.5f
+        speed = Prefs.get(c, "egg_${id}_speed", "0.4").toFloatOrNull() ?: 0.4f
+        blink = Prefs.get(c, "egg_${id}_blink", "0.5").toFloatOrNull() ?: 0.5f
     }
 
     fun save(c: Context) {
         Prefs.set(c, "egg_${id}_mode", mode.toString())
         Prefs.set(c, "egg_${id}_particles", if (particles) "1" else "0")
+        Prefs.set(c, "egg_${id}_garland", if (garland) "1" else "0")
+        Prefs.set(c, "egg_${id}_around", if (around) "1" else "0")
         Prefs.set(c, "egg_${id}_banner", if (banner) "1" else "0")
         Prefs.set(c, "egg_${id}_tint", if (tint) "1" else "0")
         Prefs.set(c, "egg_${id}_density", density.toString())
         Prefs.set(c, "egg_${id}_speed", speed.toString())
+        Prefs.set(c, "egg_${id}_blink", blink.toString())
     }
 
-    fun reset(c: Context) { mode = 0; particles = true; banner = true; tint = true; density = 0.5f; speed = 0.5f; save(c) }
+    fun reset(c: Context) {
+        mode = 0; particles = true; garland = true; around = true; banner = true; tint = true
+        density = 0.5f; speed = 0.4f; blink = 0.5f
+        save(c)
+    }
 }
 
 object Eggs {
     val list = listOf(
-        Egg("halloween", "Хеллоуин", "Halloween", "🎃", listOf("🎃", "🦇", "👻", "🕸"), 10, 25, 11, 1, "25 октября — 1 ноября", "Oct 25 – Nov 1"),
-        Egg("newyear", "Новый год", "New Year", "🎄", listOf("❄", "❄", "✨", "🎄"), 12, 15, 1, 10, "15 декабря — 10 января", "Dec 15 – Jan 10"),
+        Egg("halloween", "Хеллоуин", "Halloween", "🎃",
+            listOf(Color(0xFFFF8A2B), Color(0xFFB36BFF), Color(0xFF8BE04B)), Color(0xFFFFA24D), true,
+            10, 25, 11, 1, "25 октября — 1 ноября", "Oct 25 – Nov 1"),
+        Egg("newyear", "Новый год", "New Year", "🎄",
+            listOf(Color(0xFFFF4D4D), Color(0xFFFFC53D), Color(0xFF4CD964), Color(0xFF4DA3FF)), Color.White, false,
+            12, 15, 1, 10, "15 декабря — 10 января", "Dec 15 – Jan 10"),
     )
     private val states = list.associate { it.id to EggState(it.id) }
 
@@ -269,22 +305,14 @@ object Eggs {
     }
 }
 
-private class Particle(val x: Float, val y0: Float, val v: Float, val size: Float, val sway: Float, val ph: Float, val ch: String)
+private class Flake(val x: Float, val y0: Float, val v: Float, val r: Float, val sway: Float, val ph: Float, val a: Float)
 
-/** Падающие частицы поверх приложения (касания не перехватывает). */
+/** Праздничное оформление поверх приложения: мелкий снег (как в Telegram) и гирлянда. Касания не перехватывает. */
 @Composable
 fun EggOverlay() {
-    val egg = Eggs.active()
-    val s = egg?.let { Eggs.state(it.id) }
-    if (egg == null || s == null || !s.particles) return
-    val count = (6 + s.density * 34).toInt()
-    val ps = remember(egg.id, count) {
-        val r = kotlin.random.Random(egg.id.hashCode())
-        List(count) {
-            Particle(r.nextFloat(), r.nextFloat(), 0.4f + r.nextFloat() * 0.8f, 14f + r.nextFloat() * 16f,
-                8f + r.nextFloat() * 20f, r.nextFloat() * 6.28f, egg.particles[r.nextInt(egg.particles.size)])
-        }
-    }
+    val egg = Eggs.active() ?: return
+    val s = Eggs.state(egg.id)
+    if (!s.particles && !s.garland) return
     var time by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(egg.id) {
         var last = 0L
@@ -295,18 +323,77 @@ fun EggOverlay() {
             }
         }
     }
-    val paint = remember { android.graphics.Paint().apply { isAntiAlias = true } }
-    Canvas(Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val sp = 0.03f + s.speed * 0.17f
-        val nc = drawContext.canvas.nativeCanvas
-        ps.forEach { p ->
-            val y = ((p.y0 + time * sp * p.v) % 1f) * (h + 80f * density) - 40f * density
-            val x = p.x * w + kotlin.math.sin(time * p.v + p.ph) * p.sway * density
-            paint.textSize = p.size * density
-            paint.alpha = 200
-            nc.drawText(p.ch, x, y, paint)
+    val count = (18 + s.density * 70).toInt()
+    val flakes = remember(egg.id, count) {
+        val r = kotlin.random.Random(7)
+        List(count) {
+            Flake(r.nextFloat(), r.nextFloat(), 0.5f + r.nextFloat() * 0.9f, 1f + r.nextFloat() * 2.2f,
+                4f + r.nextFloat() * 12f, r.nextFloat() * 6.28f, 0.35f + r.nextFloat() * 0.5f)
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (s.particles) Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val sp = 0.02f + s.speed * 0.10f
+            val dir = if (egg.rise) -1f else 1f
+            flakes.forEach { f ->
+                val yy = (((f.y0 + dir * time * sp * f.v) % 1f) + 1f) % 1f
+                val x = f.x * w + kotlin.math.sin(time * 0.8f * f.v + f.ph) * f.sway * density
+                drawCircle(egg.dot.copy(alpha = f.a), radius = f.r * density, center = Offset(x, yy * h))
+            }
+        }
+        if (s.garland) Canvas(Modifier.fillMaxSize().statusBarsPadding()) {
+            val d = density
+            val w = size.width
+            val h = size.height
+            val wire = Color(0xFF3B5B45).copy(alpha = 0.75f)
+            val rate = 1.5f + s.blink * 4f
+            fun q(a: Float, c: Float, b: Float, t: Float) = (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b
+            fun bulb(x: Float, y: Float, n: Int) {
+                val tw = (0.6f + 0.4f * kotlin.math.sin(time * rate + n * 1.3f)).coerceIn(0.2f, 1f)
+                val col = egg.bulbs[n % egg.bulbs.size]
+                drawCircle(col.copy(alpha = 0.22f * tw), radius = 8f * d, center = Offset(x, y))
+                drawCircle(col.copy(alpha = tw), radius = 3.2f * d, center = Offset(x, y))
+            }
+            // сверху: провисающие дуги с лампочками
+            val swags = 4
+            val segW = w / swags
+            val sag = 14f * d
+            var n = 0
+            for (i in 0 until swags) {
+                val ax = i * segW
+                val bx = (i + 1) * segW
+                val cx = (ax + bx) / 2
+                val path = Path().apply { moveTo(ax, 0f); quadraticBezierTo(cx, 2 * sag, bx, 0f) }
+                drawPath(path, wire, style = Stroke(width = 1.5f * d))
+                for (k in 0 until 5) {
+                    val t = (k + 0.5f) / 5f
+                    bulb(q(ax, cx, bx, t), q(0f, 2 * sag, 0f, t) + 4f * d, n++)
+                }
+            }
+            // по бокам: такие же дуги вдоль краёв
+            if (s.around) {
+                val segH = 170f * d
+                val cnt = (h / segH).toInt() + 1
+                val inward = 9f * d
+                for (side in 0..1) {
+                    val x0 = if (side == 0) 0f else w
+                    val cx = if (side == 0) 2 * inward else w - 2 * inward
+                    for (i in 0 until cnt) {
+                        val ay = i * segH
+                        val by = minOf((i + 1) * segH, h)
+                        val cy = (ay + by) / 2
+                        val path = Path().apply { moveTo(x0, ay); quadraticBezierTo(cx, cy, x0, by) }
+                        drawPath(path, wire, style = Stroke(width = 1.5f * d))
+                        for (k in 0 until 4) {
+                            val t = (k + 0.5f) / 4f
+                            val off = if (side == 0) 3f * d else -3f * d
+                            bulb(q(x0, cx, x0, t) + off, q(ay, cy, by, t), n++)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -329,7 +416,7 @@ fun EggsScreen(vm: MainVM) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val now = Eggs.active()
-    Screen(t("Пасхалки", "Easter eggs"), t("Праздничные эффекты: включаются по дате или вручную", "Seasonal effects: on by date or by hand")) {
+    Screen(t("Пасхалки", "Easter eggs"), t("Праздничное оформление: включается по дате или вручную", "Seasonal decorations: on by date or by hand")) {
         BackRow { vm.sub3 = 0 }
         Text(
             if (now != null) t("Сейчас включена: ", "Active now: ") + now.emoji + " " + t(now.ru, now.en) else t("Сейчас ничего не включено", "Nothing is active now"),
@@ -342,12 +429,18 @@ fun EggsScreen(vm: MainVM) {
                 Spacer(Modifier.height(8.dp))
                 ChipRow(listOf(t("По дате", "By date"), t("Включить", "Force on"), t("Выключить", "Off")), s.mode) { s.mode = it; s.save(ctx) }
                 if (s.mode != 2) {
-                    SwitchRow(t("Падающие частицы", "Falling particles"), s.particles) { s.particles = it; s.save(ctx) }
+                    SwitchRow(if (e.rise) t("Искры", "Sparks") else t("Снег", "Snow"), s.particles) { s.particles = it; s.save(ctx) }
                     if (s.particles) {
                         Text(t("Количество", "Amount"), color = cs.onSurfaceVariant, fontSize = 13.sp)
                         Slider(s.density, { s.density = it }, onValueChangeFinished = { s.save(ctx) })
                         Text(t("Скорость", "Speed"), color = cs.onSurfaceVariant, fontSize = 13.sp)
                         Slider(s.speed, { s.speed = it }, onValueChangeFinished = { s.save(ctx) })
+                    }
+                    SwitchRow(t("Гирлянда", "Garland"), s.garland) { s.garland = it; s.save(ctx) }
+                    if (s.garland) {
+                        SwitchRow(t("Вокруг интерфейса (иначе только сверху)", "Around the interface (otherwise top only)"), s.around) { s.around = it; s.save(ctx) }
+                        Text(t("Мерцание", "Twinkle"), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                        Slider(s.blink, { s.blink = it }, onValueChangeFinished = { s.save(ctx) })
                     }
                     SwitchRow(t("Поздравление на главной", "Greeting on Home"), s.banner) { s.banner = it; s.save(ctx) }
                     SwitchRow(t("Праздничные цвета", "Festive colors"), s.tint) { s.tint = it; s.save(ctx) }

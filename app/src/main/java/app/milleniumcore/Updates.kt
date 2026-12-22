@@ -3,7 +3,7 @@ package app.milleniumcore
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class AppRelease(val version: String, val name: String, val url: String, val apk: String?, val date: String)
+data class AppRelease(val version: String, val name: String, val url: String, val apk: String?, val date: String, val size: Long, val body: String)
 data class VersionNotes(val version: String, val date: String, val items: List<String>)
 
 /** Проверка обновлений приложения на GitHub (публичный репозиторий, без токена). */
@@ -30,12 +30,13 @@ object Updates {
         val name = j.optString("name").ifBlank { j.optString("tag_name") }
         val version = Regex("""(\d+(?:\.\d+)+|\d+)""").find(name)?.value ?: j.optString("tag_name")
         var apk: String? = null
+        var size = 0L
         val assets = j.optJSONArray("assets")
         if (assets != null) for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
-            if (a.optString("name").endsWith(".apk")) { apk = a.optString("browser_download_url"); break }
+            if (a.optString("name").endsWith(".apk")) { apk = a.optString("browser_download_url"); size = a.optLong("size"); break }
         }
-        return AppRelease(version, name, j.optString("html_url", REPO_URL), apk, j.optString("published_at").take(10))
+        return AppRelease(version, name, j.optString("html_url", REPO_URL), apk, j.optString("published_at").take(10), size, j.optString("body"))
     }
 
     /** История версий из репозитория (если там новее, чем в установленном приложении). */

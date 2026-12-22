@@ -205,7 +205,9 @@ internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable Colum
 @Composable
 internal fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     GlassCard {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
+        val hyper = LocalStyle.current == 1
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = if (hyper) FontWeight.SemiBold else null,
+            color = if (hyper) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.secondary)
         Spacer(Modifier.height(8.dp))
         content()
     }
@@ -214,11 +216,17 @@ internal fun SectionCard(title: String, content: @Composable ColumnScope.() -> U
 @Composable
 internal fun BButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true,
                     container: Color? = null) {
+    val cs = MaterialTheme.colorScheme
+    val style = LocalStyle.current
     val src = remember { MutableInteractionSource() }
-    val m = modifier.bounce(src)
-    val shape = RoundedCornerShape(22.dp)
-    if (tonal) FilledTonalButton(onClick, m, enabled, shape = shape, interactionSource = src) { Text(text) }
-    else Button(onClick, m, enabled, shape = shape, interactionSource = src,
+    // в стилях HyperOS кнопки — высокие «пилюли»
+    val m = if (style == 0) modifier.bounce(src) else modifier.bounce(src).heightIn(min = 48.dp)
+    val shape = if (style == 0) RoundedCornerShape(22.dp) else RoundedCornerShape(50)
+    if (tonal) {
+        val colors = if (style == 1) ButtonDefaults.filledTonalButtonColors(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer)
+        else ButtonDefaults.filledTonalButtonColors()
+        FilledTonalButton(onClick, m, enabled, shape = shape, colors = colors, interactionSource = src) { Text(text) }
+    } else Button(onClick, m, enabled, shape = shape, interactionSource = src,
         colors = if (container != null) ButtonDefaults.buttonColors(containerColor = container) else ButtonDefaults.buttonColors()) { Text(text) }
 }
 
@@ -233,7 +241,7 @@ internal fun Screen(title: String, subtitle: String? = null, content: @Composabl
     LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Column(Modifier.padding(start = 6.dp, top = 8.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                Text(title, style = if (LocalStyle.current == 1) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                 if (subtitle != null) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -292,6 +300,7 @@ fun AppScreen(vm: MainVM) {
 
     Surface(Modifier.fillMaxSize(), color = cs.background, contentColor = cs.onBackground) {
         Box(Modifier.fillMaxSize()) {
+            glowBrush(LocalStyle.current, cs)?.let { g -> Box(Modifier.fillMaxSize().background(g)) }
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 Crossfade(vm.tab, label = "tab") { tab ->
                     when (tab) {
@@ -304,7 +313,7 @@ fun AppScreen(vm: MainVM) {
             }
             EggOverlay()
             AnimatedVisibility(
-                visible = !imeOpen, modifier = Modifier.align(Alignment.BottomCenter),
+                visible = !imeOpen && !(vm.tab == 3 && vm.about), modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
             ) {
                 Box {
@@ -1270,6 +1279,25 @@ fun SettingsScreen(vm: MainVM) {
 }
 
 
+private fun mb(bytes: Long): String = "%.1f ".format(bytes / 1048576.0) + t("МБ", "MB")
+
+@Composable
+private fun UpdateButton(label: String, progress: Float?, enabled: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val src = remember { MutableInteractionSource() }
+    val frac by animateFloatAsState(progress ?: 0f, tween(200), label = "dl")
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier.fillMaxWidth().height(56.dp).bounce(src, 0.97f).clip(shape)
+            .background(if (progress != null) cs.onSurfaceVariant.copy(alpha = 0.35f) else if (enabled) cs.primary else cs.onSurface.copy(alpha = 0.12f))
+            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (progress != null) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).background(cs.primary))
+        Text(label, color = if (enabled) cs.onPrimary else cs.onSurface.copy(alpha = 0.38f), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+    }
+}
+
 @Composable
 private fun AboutScreen(vm: MainVM) {
     val ctx = LocalContext.current
@@ -1278,74 +1306,108 @@ private fun AboutScreen(vm: MainVM) {
     val open = { url: String -> runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }; Unit }
     val notes = remember(vm.remoteLog, vm.localLog) { Updates.parseChangelog(vm.remoteLog ?: vm.localLog ?: "") }
     val info = vm.updInfo
-    Screen(t("О приложении", "About")) {
-        val src = remember { MutableInteractionSource() }
-        TextButton({ vm.about = false }, Modifier.bounce(src), interactionSource = src) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
-            Spacer(Modifier.width(6.dp))
-            Text(t("Назад", "Back"))
-        }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(painterResource(R.drawable.logo_mark), null, Modifier.width(72.dp), colorFilter = ColorFilter.tint(cs.onBackground))
-            Spacer(Modifier.height(10.dp))
-            Text(APP_NAME, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text("v$APP_VERSION", color = cs.onSurfaceVariant)
-            Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", color = cs.onSurfaceVariant, fontSize = 12.sp)
-        }
-        SectionCard(t("Обновления", "Updates")) {
-            when {
-                vm.updBusy -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(t("Проверяю обновления…", "Checking for updates…"))
-                }
-                vm.updError != null -> Text(t("Не удалось проверить: ", "Could not check: ") + vm.updError, color = cs.error)
-                info != null && Updates.isNewer(info.version, APP_VERSION) -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Download, null, tint = cs.primary)
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(t("Доступна версия ", "Version available: ") + info.version, fontWeight = FontWeight.SemiBold)
-                            if (info.date.isNotBlank()) Text(info.date, color = cs.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                    }
+    val newer = info != null && Updates.isNewer(info.version, APP_VERSION)
+    val shown = if (newer && info != null) info.version else APP_VERSION
+    val items = notes.firstOrNull { it.version == shown }?.items
+        ?: info?.body?.lines()?.map { it.trim().removePrefix("- ") }?.filter { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
+    val pct = if (vm.dlTotal > 0) (vm.dlBytes * 100 / vm.dlTotal).toInt() else 0
+    val frac = if (vm.dlTotal > 0) vm.dlBytes.toFloat() / vm.dlTotal else 0f
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 170.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            item { Row(Modifier.fillMaxWidth()) { BackRow { vm.about = false } } }
+            item {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(painterResource(R.drawable.logo_mark), null, Modifier.width(64.dp), colorFilter = ColorFilter.tint(cs.onBackground))
+                    Spacer(Modifier.height(14.dp))
+                    Text(buildAnnotatedString {
+                        append("Millenium ")
+                        withStyle(SpanStyle(color = cs.primary)) { append("Core") }
+                    }, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    BButton(t("Скачать", "Download"), { open(info.apk ?: info.url) })
-                    Text(t("Скачайте APK и установите поверх: данные и настройки сохранятся.", "Download the APK and install it over the current one: data and settings are kept."),
-                        color = cs.onSurfaceVariant, fontSize = 12.sp)
-                }
-                info != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.CheckCircle, null, tint = cs.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(t("У вас последняя версия", "You have the latest version"))
-                }
-                else -> Text(t("Ещё не проверялось", "Not checked yet"), color = cs.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(8.dp))
-            BButton(t("Проверить обновления", "Check for updates"), { vm.checkUpdates() }, tonal = true, enabled = !vm.updBusy)
-        }
-        SectionCard(t("Репозиторий", "Repository")) {
-            Text(Updates.REPO_URL, color = cs.primary, modifier = Modifier.clickable { open(Updates.REPO_URL) })
-            Text(t("Приложение для личного пользования. Код бота в него не встроен: он загружается из архива или папки.",
-                "A personal app. The bot code is not built in: it is loaded from an archive or a folder."), color = cs.onSurfaceVariant, fontSize = 13.sp)
-        }
-        SectionCard(t("История изменений", "Changelog")) {
-            if (notes.isEmpty()) Text(t("Нет данных", "No data"), color = cs.onSurfaceVariant)
-            notes.forEach { n ->
-                var exp by remember(n.version) { mutableStateOf(n.version == APP_VERSION) }
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { exp = !exp }.padding(vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("v${n.version}", fontWeight = FontWeight.SemiBold)
-                        if (n.version == APP_VERSION) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(t("текущая", "current"), color = cs.primary, fontSize = 12.sp)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (n.date.isNotBlank()) Text(n.date, color = cs.onSurfaceVariant, fontSize = 12.sp)
-                        Icon(if (exp) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = cs.onSurfaceVariant)
+                    Text(if (newer && info != null) "v${info.version}" + (if (info.size > 0) " | " + mb(info.size) else "") else "v$APP_VERSION",
+                        color = cs.onSurfaceVariant)
+                    val state = when {
+                        vm.updBusy -> t("Проверяю обновления…", "Checking for updates…")
+                        vm.updError != null -> t("Не удалось проверить: ", "Could not check: ") + vm.updError
+                        newer -> t("Доступно обновление", "Update available")
+                        info != null -> t("У вас последняя версия", "You have the latest version")
+                        else -> ""
                     }
-                    if (exp) n.items.forEach { Text("•  $it", Modifier.padding(top = 4.dp, start = 4.dp), fontSize = 14.sp) }
+                    if (state.isNotBlank()) Text(state, color = if (vm.updError != null) cs.error else cs.primary, fontSize = 13.sp)
+                    Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", color = cs.onSurfaceVariant, fontSize = 12.sp)
                 }
+            }
+            item { HorizontalDivider(color = cs.outline.copy(alpha = 0.35f)) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("Что нового", "What's new") + " · v$shown", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    if (items.isEmpty()) Text(t("Нет данных", "No data"), color = cs.onSurfaceVariant)
+                    items.forEach { Text("•  $it", color = cs.onSurfaceVariant, fontSize = 15.sp) }
+                }
+            }
+            if (newer) {
+                item { HorizontalDivider(color = cs.outline.copy(alpha = 0.35f)) }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(t("Внимание!", "Attention!"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text(t("•  Файлы бота, ключи и настройки сохранятся: обновление ставится поверх.", "•  Bot files, keys and settings are kept: the update installs over the current app."),
+                            color = cs.onSurfaceVariant, fontSize = 15.sp)
+                        Text(t("•  Во время загрузки нажмите на кнопку, чтобы поставить её на паузу, и ещё раз — чтобы продолжить.", "•  While downloading, tap the button to pause and tap again to resume."),
+                            color = cs.onSurfaceVariant, fontSize = 15.sp)
+                        Text(t("•  Android попросит подтвердить установку, а при первой установке — разрешить её из этого приложения.", "•  Android will ask you to confirm the install and, the first time, to allow installs from this app."),
+                            color = cs.onSurfaceVariant, fontSize = 15.sp)
+                        if (vm.dlError != null) Text(t("Ошибка загрузки: ", "Download error: ") + vm.dlError, color = cs.error, fontSize = 14.sp)
+                    }
+                }
+            }
+            item { HorizontalDivider(color = cs.outline.copy(alpha = 0.35f)) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("История изменений", "Changelog"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    notes.forEach { n ->
+                        var exp by remember(n.version) { mutableStateOf(false) }
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { exp = !exp }.padding(vertical = 6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("v${n.version}", fontWeight = FontWeight.SemiBold)
+                                if (n.version == APP_VERSION) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(t("текущая", "current"), color = cs.primary, fontSize = 12.sp)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (n.date.isNotBlank()) Text(n.date, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                Icon(if (exp) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = cs.onSurfaceVariant)
+                            }
+                            if (exp) n.items.forEach { Text("•  $it", Modifier.padding(top = 4.dp, start = 4.dp), color = cs.onSurfaceVariant, fontSize = 14.sp) }
+                        }
+                    }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(t("Репозиторий", "Repository"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(Updates.REPO_URL, color = cs.primary, modifier = Modifier.clickable { open(Updates.REPO_URL) })
+                    Text(t("Приложение для личного пользования. Код бота в него не встроен: он загружается из архива или папки.",
+                        "A personal app. The bot code is not built in: it is loaded from an archive or a folder."), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                }
+            }
+        }
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, cs.background)))
+                .padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 14.dp).navigationBarsPadding(),
+        ) {
+            when {
+                vm.updBusy -> UpdateButton(t("Проверка…", "Checking…"), null, false) {}
+                newer -> when (vm.dlState) {
+                    1 -> UpdateButton(t("Загрузка $pct %", "Downloading $pct %"), frac, true) { vm.updateButton() }
+                    2 -> UpdateButton(t("Продолжить · $pct %", "Resume · $pct %"), frac, true) { vm.updateButton() }
+                    3 -> UpdateButton(t("Установить", "Install"), null, true) { vm.updateButton() }
+                    else -> UpdateButton(t("Загрузить обновление", "Download update"), null, true) { vm.updateButton() }
+                }
+                else -> UpdateButton(t("Проверить обновления", "Check for updates"), null, true) { vm.checkUpdates() }
             }
         }
     }
