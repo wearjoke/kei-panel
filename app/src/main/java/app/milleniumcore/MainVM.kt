@@ -37,6 +37,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     val log = mutableStateListOf<String>()
     var flagsVersion by mutableStateOf(0)
     var sub2 by mutableStateOf(false)                      // открыт подраздел «Доп. команды»
+    var sub3 by mutableStateOf(0)                          // подраздел настроек: 2 — стиль, 3 — пасхалки
     var about by mutableStateOf(false)                     // открыт экран «О приложении»
     var localLog by mutableStateOf<String?>(null)          // CHANGELOG.md приложения (из APK)
     var remoteLog by mutableStateOf<String?>(null)         // CHANGELOG.md приложения с GitHub
