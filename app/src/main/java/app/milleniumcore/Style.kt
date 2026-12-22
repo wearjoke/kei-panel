@@ -34,64 +34,78 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Calendar
 
-// ============================================================ Стили приложения
+// ============================================================ Оформление
 
-/** Параметры формы для стиля: 0 — Millenium You, 1 — Hyper Millenium, 2 — Millenium You+. */
-class StyleSpec(val radius: Dp, val tileRadius: Dp, val border: Float, val cardAlpha: Float)
+/** Настройки оформления: единственный стиль приложения, его можно подстроить. */
+data class Design(
+    val radius: Float = 30f,        // скругление карточек, dp
+    val outline: Boolean = true,    // обводка карточек и плиток
+    val outlineW: Float = 1f,       // толщина обводки, dp
+    val outlineA: Float = 0.25f,    // яркость обводки
+    val cardAlpha: Float = 0.95f,   // непрозрачность карточек
+    val pill: Boolean = true,       // кнопки-пилюли (иначе скруглённые)
+    val btnOutline: Boolean = true, // обводка кнопок
+    val tileH: Float = 72f,         // высота плиток быстрых команд, dp
+    val glow: Boolean = true,       // свечение сверху экрана
+    val glowA: Float = 0.5f,        // сила свечения
+    val glowPurple: Boolean = false,// фиолетовое свечение вместо цвета акцента
+    val bgMix: Float = 0.6f,        // насколько фон нейтральный (0 — цвет темы, 1 — чёрный/светло-серый)
+) {
+    fun save(c: Context) {
+        fun p(k: String, v: String) = Prefs.set(c, "d_$k", v)
+        p("radius", radius.toString()); p("outline", if (outline) "1" else "0"); p("outlineW", outlineW.toString())
+        p("outlineA", outlineA.toString()); p("cardAlpha", cardAlpha.toString()); p("pill", if (pill) "1" else "0")
+        p("btnOutline", if (btnOutline) "1" else "0"); p("tileH", tileH.toString()); p("glow", if (glow) "1" else "0")
+        p("glowA", glowA.toString()); p("glowPurple", if (glowPurple) "1" else "0"); p("bgMix", bgMix.toString())
+    }
 
-fun styleSpec(s: Int): StyleSpec = when (s) {
-    1 -> StyleSpec(30.dp, 30.dp, 0f, 1f)
-    2 -> StyleSpec(30.dp, 28.dp, 0.06f, 0.95f)
-    else -> StyleSpec(28.dp, 26.dp, 0.18f, 0.85f)
+    companion object {
+        fun load(c: Context): Design {
+            val d = Design()
+            fun f(k: String, def: Float) = Prefs.get(c, "d_$k", "").toFloatOrNull() ?: def
+            fun b(k: String, def: Boolean) = Prefs.get(c, "d_$k", if (def) "1" else "0") == "1"
+            return Design(
+                f("radius", d.radius), b("outline", d.outline), f("outlineW", d.outlineW), f("outlineA", d.outlineA), f("cardAlpha", d.cardAlpha),
+                b("pill", d.pill), b("btnOutline", d.btnOutline), f("tileH", d.tileH), b("glow", d.glow), f("glowA", d.glowA),
+                b("glowPurple", d.glowPurple), f("bgMix", d.bgMix),
+            )
+        }
+    }
 }
 
-val LocalStyle = compositionLocalOf { 0 }
+val LocalDesign = compositionLocalOf { Design() }
 val LocalBase = compositionLocalOf<ColorScheme?> { null }
 
 @Composable
-fun cardShape() = RoundedCornerShape(styleSpec(LocalStyle.current).radius)
+fun cardShape() = RoundedCornerShape(LocalDesign.current.radius.dp)
 
 @Composable
-fun cardColor(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = styleSpec(LocalStyle.current).cardAlpha)
+fun cardColor(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = LocalDesign.current.cardAlpha)
 
 @Composable
 fun cardBorder(): BorderStroke? {
-    val a = styleSpec(LocalStyle.current).border
-    return if (a <= 0f) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = a))
+    val d = LocalDesign.current
+    return if (!d.outline) null else BorderStroke(d.outlineW.dp, MaterialTheme.colorScheme.outline.copy(alpha = d.outlineA))
 }
 
-/** Цвета выбранного стиля поверх базовой схемы (из обоев или со своим акцентом). */
-fun styledScheme(base: ColorScheme, style: Int, dark: Boolean): ColorScheme = when (style) {
-    1 -> base.copy(
-        primary = if (dark) Color(0xFF3482FF) else Color(0xFF2F6BFF), onPrimary = Color.White,
-        primaryContainer = if (dark) Color(0xFF1E2F52) else Color(0xFFDCE7FF),
-        onPrimaryContainer = if (dark) Color(0xFF4C8DFF) else Color(0xFF1F5FE0),
-        secondary = if (dark) Color(0xFF4C8DFF) else Color(0xFF2F6BFF),
-        background = if (dark) Color.Black else Color(0xFFF2F3F7), surface = if (dark) Color.Black else Color(0xFFF2F3F7),
-        onBackground = if (dark) Color.White else Color(0xFF111111), onSurface = if (dark) Color.White else Color(0xFF111111),
-        surfaceContainer = if (dark) Color(0xFF242424) else Color.White,
-        surfaceContainerHigh = if (dark) Color(0xFF2E2E30) else Color.White,
-        onSurfaceVariant = if (dark) Color(0xFF9A9AA0) else Color(0xFF70747C),
-        outline = if (dark) Color(0xFF3A3A3C) else Color(0xFFD0D2D8),
+/** Цвета приложения: базовая схема (из обоев или со своим акцентом) с более нейтральным плоским фоном. */
+fun styledScheme(base: ColorScheme, dark: Boolean, mix: Float): ColorScheme {
+    val bg = if (dark) Color.Black else Color(0xFFF4F5F8)
+    return base.copy(
+        background = lerp(base.background, bg, mix),
+        surface = lerp(base.surface, bg, mix),
+        surfaceContainer = lerp(base.surfaceContainer, if (dark) Color(0xFF202022) else Color.White, mix * 0.67f),
+        surfaceContainerHigh = lerp(base.surfaceContainerHigh, if (dark) Color(0xFF2A2A2D) else Color.White, mix * 0.67f),
     )
-    2 -> base.copy(
-        background = lerp(base.background, if (dark) Color.Black else Color(0xFFF4F5F8), 0.6f),
-        surface = lerp(base.surface, if (dark) Color.Black else Color(0xFFF4F5F8), 0.6f),
-        surfaceContainer = lerp(base.surfaceContainer, if (dark) Color(0xFF202022) else Color.White, 0.4f),
-        surfaceContainerHigh = lerp(base.surfaceContainerHigh, if (dark) Color(0xFF2A2A2D) else Color.White, 0.4f),
-    )
-    else -> base
 }
 
-/** Свечение сверху экрана (как на странице «О системе» в HyperOS). */
-fun glowBrush(style: Int, cs: ColorScheme): Brush? {
+/** Свечение сверху экрана. */
+fun glowBrush(d: Design, cs: ColorScheme): Brush? {
+    if (!d.glow) return null
     val dark = cs.background.luminance() < 0.5f
-    val c = when (style) {
-        1 -> if (dark) Color(0xFF6A3BD0).copy(alpha = 0.55f) else Color(0xFF9B7BFF).copy(alpha = 0.30f)
-        2 -> cs.primary.copy(alpha = if (dark) 0.30f else 0.18f)
-        else -> return null
-    }
-    return Brush.radialGradient(listOf(c, Color.Transparent), center = Offset(540f, 0f), radius = 1100f)
+    val base = if (d.glowPurple) (if (dark) Color(0xFF6A3BD0) else Color(0xFF9B7BFF)) else cs.primary
+    val a = ((if (dark) 0.55f else 0.30f) * d.glowA * 2f).coerceIn(0f, 0.9f)
+    return Brush.radialGradient(listOf(base.copy(alpha = a), Color.Transparent), center = Offset(540f, 0f), radius = 1100f)
 }
 
 /** Карточка-переход в подраздел настроек. */
@@ -125,83 +139,90 @@ internal fun BackRow(onBack: () -> Unit) {
     }
 }
 
+/** Предпросмотр: карточка, кнопки, переключатель и быстрые команды с выбранными настройками. */
 @Composable
-private fun StyleOption(title: String, sub: String, selected: Boolean, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = cardShape(), color = cardColor(), contentColor = cs.onSurface,
-        border = if (selected) BorderStroke(2.dp, cs.primary) else cardBorder(),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected, onClick)
-            Spacer(Modifier.width(6.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(sub, color = cs.onSurfaceVariant, fontSize = 13.sp)
+private fun DesignPreview(d: Design) {
+    val base = LocalBase.current ?: MaterialTheme.colorScheme
+    val dark = base.background.luminance() < 0.5f
+    val sc = styledScheme(base, dark, d.bgMix)
+    MaterialTheme(colorScheme = sc, shapes = MaterialTheme.shapes, typography = MaterialTheme.typography) {
+        CompositionLocalProvider(LocalDesign provides d) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = sc.background, contentColor = sc.onBackground,
+                border = BorderStroke(1.dp, sc.outline.copy(alpha = 0.3f))) {
+                Box(Modifier.fillMaxWidth()) {
+                    glowBrush(d, sc)?.let { g -> Box(Modifier.matchParentSize().background(g)) }
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(APP_NAME, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Surface(shape = RoundedCornerShape(50), color = sc.surfaceContainer, contentColor = sc.onSurfaceVariant) {
+                                Text("v$APP_VERSION", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp)
+                            }
+                        }
+                        GlassCard {
+                            Text(t("Карточка", "Card"), style = MaterialTheme.typography.titleMedium, color = sc.secondary)
+                            Text(t("Так выглядят разделы и настройки", "This is how sections and settings look"), color = sc.onSurfaceVariant, fontSize = 13.sp)
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BButton(t("Кнопка", "Button"), {})
+                                BButton(t("Тональная", "Tonal"), {}, tonal = true)
+                            }
+                            SwitchRow(t("Переключатель", "Switch"), true) {}
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            QuickTile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), Modifier.weight(1f)) {}
+                            QuickTile(Icons.Filled.Backup, t("Копия данных", "Data backup"), Modifier.weight(1f)) {}
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/** Предпросмотр: карточка, кнопки, переключатель и быстрые команды в выбранном стиле. */
 @Composable
-private fun StylePreview(style: Int) {
-    val base = LocalBase.current ?: MaterialTheme.colorScheme
-    val dark = base.background.luminance() < 0.5f
-    val sc = styledScheme(base, style, dark)
-    MaterialTheme(colorScheme = sc, shapes = MaterialTheme.shapes, typography = MaterialTheme.typography) {
-        CompositionLocalProvider(LocalStyle provides style) {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = sc.background, contentColor = sc.onBackground,
-                border = BorderStroke(1.dp, sc.outline.copy(alpha = 0.3f))) {
-                Box(Modifier.fillMaxWidth()) {
-                    glowBrush(style, sc)?.let { g -> Box(Modifier.matchParentSize().background(g)) }
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(APP_NAME, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                        Surface(shape = RoundedCornerShape(50), color = sc.surfaceContainer, contentColor = sc.onSurfaceVariant) {
-                            Text("v$APP_VERSION", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp)
-                        }
-                    }
-                    GlassCard {
-                        Text(t("Карточка", "Card"), style = MaterialTheme.typography.titleMedium, color = if (style == 1) sc.onSurface else sc.secondary)
-                        Text(t("Так выглядят разделы и настройки", "This is how sections and settings look"), color = sc.onSurfaceVariant, fontSize = 13.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BButton(t("Кнопка", "Button"), {})
-                            BButton(t("Тональная", "Tonal"), {}, tonal = true)
-                        }
-                        SwitchRow(t("Переключатель", "Switch"), true) {}
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickTile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), Modifier.weight(1f)) {}
-                        QuickTile(Icons.Filled.Backup, t("Копия данных", "Data backup"), Modifier.weight(1f)) {}
-                    }
-                }
-                }
-            }
-        }
+private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String = "", fmt: String = "%.0f", onChange: (Float) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = cs.onSurfaceVariant, fontSize = 13.sp)
+        Text(fmt.format(value) + unit, color = cs.onSurfaceVariant, fontSize = 13.sp)
     }
+    Slider(value, onChange, valueRange = range)
 }
 
 @Composable
 fun StyleScreen(vm: MainVM) {
     val ctx = LocalContext.current
-    var pending by remember { mutableStateOf(Look.style) }
-    Screen(t("Стиль приложения", "App style"), t("Выберите стиль и посмотрите предпросмотр", "Pick a style and check the preview")) {
+    var pending by remember { mutableStateOf(Look.design) }
+    Screen(t("Оформление", "Design"), t("Настройте внешний вид и посмотрите предпросмотр", "Tune the look and check the preview")) {
         BackRow { vm.sub3 = 0 }
-        StyleOption("Millenium You", t("Стиль Material You: цвета из обоев, мягкие карточки с обводкой", "Material You style: wallpaper colors, soft outlined cards"),
-            pending == 0) { pending = 0 }
-        StyleOption("Hyper Millenium", t("Стиль HyperOS: чёрный фон, фиолетовое свечение сверху, серые карточки, синий акцент, кнопки-пилюли", "HyperOS style: black background, purple glow on top, gray cards, blue accent, pill buttons"),
-            pending == 1) { pending = 1 }
-        StyleOption("Millenium You+", t("Среднее: цвета Material You, свечение акцентным цветом, плоские карточки и кнопки-пилюли", "In between: Material You colors, accent glow, flat cards and pill buttons"),
-            pending == 2) { pending = 2 }
-        Text(t("Предпросмотр", "Preview"), Modifier.padding(start = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-        StylePreview(pending)
+        DesignPreview(pending)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BButton(t("Применить", "Apply"), { Look.style = pending; Prefs.set(ctx, "style", pending.toString()) }, enabled = pending != Look.style)
-            BButton(t("Сбросить", "Reset"), { pending = 0; Look.style = 0; Prefs.set(ctx, "style", "0") }, tonal = true)
+            BButton(t("Применить", "Apply"), { Look.design = pending; pending.save(ctx) }, enabled = pending != Look.design)
+            BButton(t("Сбросить", "Reset"), { pending = Design(); Look.design = Design(); Design().save(ctx) }, tonal = true)
         }
-        Text(t("«Сбросить» возвращает стиль Millenium You.", "“Reset” returns the Millenium You style."),
+        SectionCard(t("Карточки", "Cards")) {
+            LabeledSlider(t("Скругление", "Corner radius"), pending.radius, 12f..36f, " dp") { pending = pending.copy(radius = it) }
+            LabeledSlider(t("Непрозрачность", "Opacity"), pending.cardAlpha * 100f, 50f..100f, " %") { pending = pending.copy(cardAlpha = it / 100f) }
+            SwitchRow(t("Обводка карточек и плиток", "Outline on cards and tiles"), pending.outline) { pending = pending.copy(outline = it) }
+            if (pending.outline) {
+                LabeledSlider(t("Толщина обводки", "Outline width"), pending.outlineW, 0.5f..3f, " dp", "%.1f") { pending = pending.copy(outlineW = it) }
+                LabeledSlider(t("Яркость обводки", "Outline strength"), pending.outlineA * 100f, 5f..80f, " %") { pending = pending.copy(outlineA = it / 100f) }
+            }
+        }
+        SectionCard(t("Кнопки", "Buttons")) {
+            ChipRow(listOf(t("Пилюля", "Pill"), t("Скруглённые", "Rounded")), if (pending.pill) 0 else 1) { pending = pending.copy(pill = it == 0) }
+            SwitchRow(t("Обводка кнопок", "Button outline"), pending.btnOutline) { pending = pending.copy(btnOutline = it) }
+            LabeledSlider(t("Высота плиток быстрых команд", "Quick tile height"), pending.tileH, 56f..96f, " dp") { pending = pending.copy(tileH = it) }
+        }
+        SectionCard(t("Фон", "Background")) {
+            LabeledSlider(t("Нейтральность фона", "Background neutrality"), pending.bgMix * 100f, 0f..100f, " %") { pending = pending.copy(bgMix = it / 100f) }
+            SwitchRow(t("Свечение сверху экрана", "Glow at the top of the screen"), pending.glow) { pending = pending.copy(glow = it) }
+            if (pending.glow) {
+                LabeledSlider(t("Сила свечения", "Glow strength"), pending.glowA * 100f, 5f..100f, " %") { pending = pending.copy(glowA = it / 100f) }
+                ChipRow(listOf(t("Цвет акцента", "Accent color"), t("Фиолетовое", "Purple")), if (pending.glowPurple) 1 else 0) { pending = pending.copy(glowPurple = it == 1) }
+            }
+        }
+        Text(t("«Сбросить» возвращает оформление по умолчанию.", "“Reset” restores the default design."),
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
@@ -332,6 +353,7 @@ fun EggOverlay() {
         }
     }
     Box(Modifier.fillMaxSize()) {
+        if (egg.id == "halloween") HalloweenLayer(s) { time } else {
         if (s.particles) Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -395,6 +417,81 @@ fun EggOverlay() {
                 }
             }
         }
+        }
+    }
+}
+
+private fun batPath(x: Float, y: Float, s: Float, flap: Float): Path {
+    val p = Path()
+    for (m in intArrayOf(1, -1)) {
+        p.moveTo(x, y)
+        p.quadraticBezierTo(x + m * s * 0.5f, y - s * (0.7f + 0.3f * flap), x + m * s, y - s * (0.25f + 0.35f * flap))
+        p.quadraticBezierTo(x + m * s * 0.95f, y + s * 0.2f, x + m * s * 0.7f, y + s * 0.18f)
+        p.quadraticBezierTo(x + m * s * 0.55f, y + s * 0.34f, x + m * s * 0.4f, y + s * 0.16f)
+        p.quadraticBezierTo(x + m * s * 0.2f, y + s * 0.3f, x, y + s * 0.3f)
+        p.close()
+    }
+    return p
+}
+
+/** Хеллоуин: летучие мыши пролетают через экран, в верхних углах — паутина. */
+@Composable
+private fun HalloweenLayer(s: EggState, time: () -> Float) {
+    val webCol = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+    val bats = 1 + (s.density * 5).toInt()
+    // у каждой мыши: старт, высота, скорость, фаза, направление, размер
+    val seeds = remember(bats) {
+        val r = kotlin.random.Random(11)
+        List(bats) { floatArrayOf(r.nextFloat(), 0.08f + r.nextFloat() * 0.6f, 0.6f + r.nextFloat() * 0.8f, r.nextFloat() * 6.28f, if (r.nextBoolean()) 1f else -1f, 0.8f + r.nextFloat() * 0.6f) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (s.particles) Canvas(Modifier.fillMaxSize()) {
+            val t = time()
+            val w = size.width
+            val h = size.height
+            val d = density
+            val sp = 0.02f + s.speed * 0.08f
+            val col = Color(0xFF6B4BA8).copy(alpha = 0.85f)
+            seeds.forEach { b ->
+                val prog = (((b[0] + b[4] * t * sp * b[2]) % 1f) + 1f) % 1f
+                val x = (prog * 1.3f - 0.15f) * w
+                val y = b[1] * h + kotlin.math.sin(t * 1.4f * b[2] + b[3]) * 18f * d
+                val sz = 16f * d * b[5]
+                val flap = kotlin.math.sin(t * 9f + b[3])
+                drawPath(batPath(x, y, sz, flap), col)
+                drawCircle(col, radius = sz * 0.13f, center = Offset(x, y + sz * 0.1f))
+            }
+        }
+        if (s.garland) Canvas(Modifier.fillMaxSize().statusBarsPadding()) {
+            val w = size.width
+            val d = density
+            val len = 120f * d
+            val n = 5
+            val step = (kotlin.math.PI / 2).toFloat() / (n - 1)
+            fun web(ox: Float, sx: Float) {
+                for (k in 0 until n) {
+                    val a = k * step
+                    drawLine(webCol, Offset(ox, 0f), Offset(ox + sx * len * kotlin.math.cos(a), len * kotlin.math.sin(a)), strokeWidth = 1f * d)
+                }
+                for (ring in 1..4) {
+                    val r = len * ring / 4f
+                    val path = Path()
+                    for (k in 0 until n) {
+                        val a = k * step
+                        val px = ox + sx * r * kotlin.math.cos(a)
+                        val py = r * kotlin.math.sin(a)
+                        if (k == 0) path.moveTo(px, py)
+                        else {
+                            val am = (k - 0.5f) * step
+                            path.quadraticBezierTo(ox + sx * r * 0.82f * kotlin.math.cos(am), r * 0.82f * kotlin.math.sin(am), px, py)
+                        }
+                    }
+                    drawPath(path, webCol, style = Stroke(width = 1f * d))
+                }
+            }
+            web(0f, 1f)
+            web(w, -1f)
+        }
     }
 }
 
@@ -429,15 +526,15 @@ fun EggsScreen(vm: MainVM) {
                 Spacer(Modifier.height(8.dp))
                 ChipRow(listOf(t("По дате", "By date"), t("Включить", "Force on"), t("Выключить", "Off")), s.mode) { s.mode = it; s.save(ctx) }
                 if (s.mode != 2) {
-                    SwitchRow(if (e.rise) t("Искры", "Sparks") else t("Снег", "Snow"), s.particles) { s.particles = it; s.save(ctx) }
+                    SwitchRow(if (e.id == "halloween") t("Летучие мыши", "Bats") else t("Снег", "Snow"), s.particles) { s.particles = it; s.save(ctx) }
                     if (s.particles) {
                         Text(t("Количество", "Amount"), color = cs.onSurfaceVariant, fontSize = 13.sp)
                         Slider(s.density, { s.density = it }, onValueChangeFinished = { s.save(ctx) })
                         Text(t("Скорость", "Speed"), color = cs.onSurfaceVariant, fontSize = 13.sp)
                         Slider(s.speed, { s.speed = it }, onValueChangeFinished = { s.save(ctx) })
                     }
-                    SwitchRow(t("Гирлянда", "Garland"), s.garland) { s.garland = it; s.save(ctx) }
-                    if (s.garland) {
+                    SwitchRow(if (e.id == "halloween") t("Паутина в углах", "Cobwebs in corners") else t("Гирлянда", "Garland"), s.garland) { s.garland = it; s.save(ctx) }
+                    if (s.garland && e.id != "halloween") {
                         SwitchRow(t("Вокруг интерфейса (иначе только сверху)", "Around the interface (otherwise top only)"), s.around) { s.around = it; s.save(ctx) }
                         Text(t("Мерцание", "Twinkle"), color = cs.onSurfaceVariant, fontSize = 13.sp)
                         Slider(s.blink, { s.blink = it }, onValueChangeFinished = { s.save(ctx) })

@@ -160,7 +160,7 @@ fun CoreTheme(content: @Composable () -> Unit) {
         background = Color.Black, surface = Color.Black,
         surfaceContainer = Color(0xFF0E0E10), surfaceContainerHigh = Color(0xFF17171B),
     )
-    val scheme = Eggs.tinted(styledScheme(base, Look.style, dark), dark)
+    val scheme = Eggs.tinted(styledScheme(base, dark, Look.design.bgMix), dark)
     val view = LocalView.current
     SideEffect {
         val w = (view.context as? android.app.Activity)?.window
@@ -170,7 +170,7 @@ fun CoreTheme(content: @Composable () -> Unit) {
             ic.isAppearanceLightNavigationBars = !dark
         }
     }
-    CompositionLocalProvider(LocalStyle provides Look.style, LocalBase provides base) {
+    CompositionLocalProvider(LocalDesign provides Look.design, LocalBase provides base) {
         MaterialTheme(
             colorScheme = scheme,
             shapes = Shapes(
@@ -205,9 +205,7 @@ internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable Colum
 @Composable
 internal fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     GlassCard {
-        val hyper = LocalStyle.current == 1
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = if (hyper) FontWeight.SemiBold else null,
-            color = if (hyper) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.secondary)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
         Spacer(Modifier.height(8.dp))
         content()
     }
@@ -217,16 +215,13 @@ internal fun SectionCard(title: String, content: @Composable ColumnScope.() -> U
 internal fun BButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true,
                     container: Color? = null) {
     val cs = MaterialTheme.colorScheme
-    val style = LocalStyle.current
+    val d = LocalDesign.current
     val src = remember { MutableInteractionSource() }
-    // в стилях HyperOS кнопки — высокие «пилюли»
-    val m = if (style == 0) modifier.bounce(src) else modifier.bounce(src).heightIn(min = 48.dp)
-    val shape = if (style == 0) RoundedCornerShape(22.dp) else RoundedCornerShape(50)
-    if (tonal) {
-        val colors = if (style == 1) ButtonDefaults.filledTonalButtonColors(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer)
-        else ButtonDefaults.filledTonalButtonColors()
-        FilledTonalButton(onClick, m, enabled, shape = shape, colors = colors, interactionSource = src) { Text(text) }
-    } else Button(onClick, m, enabled, shape = shape, interactionSource = src,
+    val m = modifier.bounce(src).heightIn(min = 48.dp)
+    val shape = if (d.pill) RoundedCornerShape(50) else RoundedCornerShape((d.radius * 0.7f).dp)
+    val border = if (d.btnOutline) BorderStroke(d.outlineW.dp, cs.outline.copy(alpha = maxOf(d.outlineA, 0.35f))) else null
+    if (tonal) FilledTonalButton(onClick, m, enabled, shape = shape, border = border, interactionSource = src) { Text(text) }
+    else Button(onClick, m, enabled, shape = shape, border = border, interactionSource = src,
         colors = if (container != null) ButtonDefaults.buttonColors(containerColor = container) else ButtonDefaults.buttonColors()) { Text(text) }
 }
 
@@ -241,7 +236,7 @@ internal fun Screen(title: String, subtitle: String? = null, content: @Composabl
     LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Column(Modifier.padding(start = 6.dp, top = 8.dp)) {
-                Text(title, style = if (LocalStyle.current == 1) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                 if (subtitle != null) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -300,7 +295,7 @@ fun AppScreen(vm: MainVM) {
 
     Surface(Modifier.fillMaxSize(), color = cs.background, contentColor = cs.onBackground) {
         Box(Modifier.fillMaxSize()) {
-            glowBrush(LocalStyle.current, cs)?.let { g -> Box(Modifier.fillMaxSize().background(g)) }
+            glowBrush(LocalDesign.current, cs)?.let { g -> Box(Modifier.fillMaxSize().background(g)) }
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 Crossfade(vm.tab, label = "tab") { tab ->
                     when (tab) {
@@ -600,28 +595,17 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
 @Composable
 internal fun QuickTile(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val d = LocalDesign.current
     val src = remember { MutableInteractionSource() }
-    val style = LocalStyle.current
-    val sp = styleSpec(style)
-    val fg = when {
-        !enabled -> cs.onSurfaceVariant.copy(alpha = 0.5f)
-        style == 1 -> cs.onSurface
-        else -> cs.onPrimaryContainer
-    }
-    val iconColor = if (enabled && style == 1) cs.primary else fg
-    val bg = when {
-        !enabled -> cs.surfaceContainer.copy(alpha = 0.6f)
-        style == 1 -> cs.surfaceContainer
-        style == 2 -> cs.primaryContainer.copy(alpha = 0.5f)
-        else -> cs.primaryContainer.copy(alpha = 0.7f)
-    }
-    // размер как у больших плиток центра управления HyperOS: низкая широкая плитка, значок слева, подпись справа
+    val fg = if (enabled) cs.onPrimaryContainer else cs.onSurfaceVariant.copy(alpha = 0.5f)
+    val bg = if (enabled) cs.primaryContainer.copy(alpha = 0.5f) else cs.surfaceContainer.copy(alpha = 0.6f)
+    // низкая широкая плитка: значок слева, подпись справа
     Surface(
-        onClick = onClick, modifier = modifier.height(72.dp).bounce(src, 0.94f), enabled = enabled, shape = RoundedCornerShape(sp.tileRadius),
+        onClick = onClick, modifier = modifier.height(d.tileH.dp).bounce(src, 0.94f), enabled = enabled, shape = RoundedCornerShape((d.radius * 0.93f).dp),
         color = bg, contentColor = fg, border = cardBorder(), interactionSource = src,
     ) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(26.dp), tint = iconColor)
+            Icon(icon, null, Modifier.size(26.dp), tint = fg)
             Spacer(Modifier.width(12.dp))
             Text(label, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = fg)
@@ -1224,7 +1208,7 @@ fun SettingsScreen(vm: MainVM) {
     if (vm.sub3 == 3) { EggsScreen(vm); return }
     Screen(t("Настройки", "Settings")) {
         AppearanceCard()
-        NavCard(Icons.Filled.Tune, t("Стиль приложения", "App style"), "Millenium You · Hyper Millenium · You+") { vm.sub3 = 2 }
+        NavCard(Icons.Filled.Tune, t("Оформление", "Design"), t("Скругление, обводка, кнопки, фон", "Corners, outline, buttons, background")) { vm.sub3 = 2 }
         NavCard(Icons.Filled.Star, t("Пасхалки", "Easter eggs"), t("Хеллоуин, Новый год и другие праздники", "Halloween, New Year and other holidays")) { vm.sub3 = 3 }
         LanguageCard()
         IconCard()

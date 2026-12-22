@@ -45,7 +45,7 @@ object Look {
     var hue by mutableFloatStateOf(215f)         // свой акцентный цвет (оттенок 0..360)
     var amoled by mutableStateOf(false)          // чёрный фон в тёмной теме
     var icon by mutableIntStateOf(0)             // вариант значка
-    var style by mutableIntStateOf(0)            // стиль: 0 Millenium You, 1 Hyper Millenium, 2 Millenium You+
+    var design by mutableStateOf(Design())       // настройки оформления
 
     fun load(c: Context) {
         theme = Prefs.get(c, "theme", "0").toIntOrNull() ?: 0
@@ -53,7 +53,7 @@ object Look {
         hue = Prefs.get(c, "hue", "215").toFloatOrNull() ?: 215f
         amoled = Prefs.get(c, "amoled", "0") == "1"
         icon = Prefs.get(c, "icon", "0").toIntOrNull() ?: 0
-        style = Prefs.get(c, "style", "0").toIntOrNull() ?: 0
+        design = Design.load(c)
         Eggs.load(c)
         Lang.load(c)
     }
