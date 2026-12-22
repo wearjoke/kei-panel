@@ -13,8 +13,8 @@ android {
         applicationId = "app.milleniumcore"
         minSdk = 26            // Android 8.0
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.2"
+        versionCode = 9
+        versionName = "0.6"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

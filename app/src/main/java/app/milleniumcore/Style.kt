@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,6 +23,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -36,38 +43,57 @@ import java.util.Calendar
 
 // ============================================================ Оформление
 
-/** Настройки оформления: единственный стиль приложения, его можно подстроить. */
+/** Все настройки оформления (раздел «Кастомизация»). */
 data class Design(
-    val radius: Float = 30f,        // скругление карточек, dp
-    val outline: Boolean = true,    // обводка карточек и плиток
-    val outlineW: Float = 1f,       // толщина обводки, dp
-    val outlineA: Float = 0.25f,    // яркость обводки
-    val cardAlpha: Float = 0.95f,   // непрозрачность карточек
-    val pill: Boolean = true,       // кнопки-пилюли (иначе скруглённые)
-    val btnOutline: Boolean = true, // обводка кнопок
-    val tileH: Float = 72f,         // высота плиток быстрых команд, dp
-    val glow: Boolean = true,       // свечение сверху экрана
-    val glowA: Float = 0.5f,        // сила свечения
-    val glowPurple: Boolean = false,// фиолетовое свечение вместо цвета акцента
-    val bgMix: Float = 0.6f,        // насколько фон нейтральный (0 — цвет темы, 1 — чёрный/светло-серый)
+    // форма и плотность
+    val radius: Float = 30f, val outline: Boolean = true, val outlineW: Float = 1f, val outlineA: Float = 0.25f,
+    val cardAlpha: Float = 0.95f, val shadow: Float = 0f, val dens: Int = 1,
+    val pill: Boolean = true, val btnOutline: Boolean = true, val tileH: Float = 72f,
+    // цвет
+    val bgMix: Float = 0.6f, val muted: Float = 0f,
+    // шрифты
+    val fontScale: Float = 1f, val fontFamily: Int = 0, val fontWeight: Int = 0,
+    // фон: 0 ровный, 1 виньетка, 2 градиент, 3 свечение, 4 зерно, 5 картинка
+    val bgMode: Int = 0, val bgDim: Float = 0.35f, val glowA: Float = 0.5f, val glowPurple: Boolean = false, val sysBars: Int = 0,
+    // движение
+    val springy: Boolean = true, val springPower: Float = 1f, val haptic: Boolean = false,
+    // главный экран
+    val showPing: Boolean = true, val showSummary: Boolean = true, val showBotPill: Boolean = true, val powerSize: Float = 210f,
+    // витрина (живой образец в кастомизации)
+    val showVitrine: Boolean = true,
 ) {
+    val gap: Int get() = listOf(10, 14, 18)[dens.coerceIn(0, 2)]
+    val pad: Int get() = listOf(14, 18, 22)[dens.coerceIn(0, 2)]
+
     fun save(c: Context) {
-        fun p(k: String, v: String) = Prefs.set(c, "d_$k", v)
-        p("radius", radius.toString()); p("outline", if (outline) "1" else "0"); p("outlineW", outlineW.toString())
-        p("outlineA", outlineA.toString()); p("cardAlpha", cardAlpha.toString()); p("pill", if (pill) "1" else "0")
-        p("btnOutline", if (btnOutline) "1" else "0"); p("tileH", tileH.toString()); p("glow", if (glow) "1" else "0")
-        p("glowA", glowA.toString()); p("glowPurple", if (glowPurple) "1" else "0"); p("bgMix", bgMix.toString())
+        fun p(k: String, v: Any) = Prefs.set(c, "d_$k", if (v is Boolean) (if (v) "1" else "0") else v.toString())
+        p("radius", radius); p("outline", outline); p("outlineW", outlineW); p("outlineA", outlineA); p("cardAlpha", cardAlpha)
+        p("shadow", shadow); p("dens", dens); p("pill", pill); p("btnOutline", btnOutline); p("tileH", tileH)
+        p("bgMix", bgMix); p("muted", muted); p("fontScale", fontScale); p("fontFamily", fontFamily); p("fontWeight", fontWeight)
+        p("bgMode", bgMode); p("bgDim", bgDim); p("glowA", glowA); p("glowPurple", glowPurple); p("sysBars", sysBars)
+        p("springy", springy); p("springPower", springPower); p("haptic", haptic)
+        p("showPing", showPing); p("showSummary", showSummary); p("showBotPill", showBotPill); p("powerSize", powerSize)
+        p("showVitrine", showVitrine)
     }
 
     companion object {
         fun load(c: Context): Design {
             val d = Design()
             fun f(k: String, def: Float) = Prefs.get(c, "d_$k", "").toFloatOrNull() ?: def
+            fun i(k: String, def: Int) = Prefs.get(c, "d_$k", "").toIntOrNull() ?: def
             fun b(k: String, def: Boolean) = Prefs.get(c, "d_$k", if (def) "1" else "0") == "1"
             return Design(
-                f("radius", d.radius), b("outline", d.outline), f("outlineW", d.outlineW), f("outlineA", d.outlineA), f("cardAlpha", d.cardAlpha),
-                b("pill", d.pill), b("btnOutline", d.btnOutline), f("tileH", d.tileH), b("glow", d.glow), f("glowA", d.glowA),
-                b("glowPurple", d.glowPurple), f("bgMix", d.bgMix),
+                radius = f("radius", d.radius), outline = b("outline", d.outline), outlineW = f("outlineW", d.outlineW),
+                outlineA = f("outlineA", d.outlineA), cardAlpha = f("cardAlpha", d.cardAlpha), shadow = f("shadow", d.shadow),
+                dens = i("dens", d.dens), pill = b("pill", d.pill), btnOutline = b("btnOutline", d.btnOutline), tileH = f("tileH", d.tileH),
+                bgMix = f("bgMix", d.bgMix), muted = f("muted", d.muted), fontScale = f("fontScale", d.fontScale),
+                fontFamily = i("fontFamily", d.fontFamily), fontWeight = i("fontWeight", d.fontWeight),
+                bgMode = i("bgMode", d.bgMode), bgDim = f("bgDim", d.bgDim), glowA = f("glowA", d.glowA),
+                glowPurple = b("glowPurple", d.glowPurple), sysBars = i("sysBars", d.sysBars),
+                springy = b("springy", d.springy), springPower = f("springPower", d.springPower), haptic = b("haptic", d.haptic),
+                showPing = b("showPing", d.showPing), showSummary = b("showSummary", d.showSummary),
+                showBotPill = b("showBotPill", d.showBotPill), powerSize = f("powerSize", d.powerSize),
+                showVitrine = b("showVitrine", d.showVitrine),
             )
         }
     }
@@ -99,13 +125,65 @@ fun styledScheme(base: ColorScheme, dark: Boolean, mix: Float): ColorScheme {
     )
 }
 
-/** Свечение сверху экрана. */
-fun glowBrush(d: Design, cs: ColorScheme): Brush? {
-    if (!d.glow) return null
+/** Приглушённость: акцентные цвета тянутся к серому. */
+fun mutedScheme(cs: ColorScheme, k: Float): ColorScheme {
+    if (k <= 0.01f) return cs
+    fun m(c: Color): Color { val l = c.luminance(); return lerp(c, Color(l, l, l, c.alpha), k) }
+    return cs.copy(
+        primary = m(cs.primary), primaryContainer = m(cs.primaryContainer), onPrimaryContainer = m(cs.onPrimaryContainer),
+        secondary = m(cs.secondary), secondaryContainer = m(cs.secondaryContainer), tertiary = m(cs.tertiary),
+    )
+}
+
+/** Шрифты: гарнитура и начертание для всех стилей текста. Размер масштабируется отдельно (fontScale). */
+fun appTypography(d: Design): Typography {
+    val fam: FontFamily? = when (d.fontFamily) { 1 -> FontFamily.Serif; 2 -> FontFamily.Monospace; else -> null }
+    val w: FontWeight? = when (d.fontWeight) { 1 -> FontWeight.Medium; 2 -> FontWeight.SemiBold; else -> null }
+    val b = Typography()
+    if (fam == null && w == null) return b
+    fun TextStyle.x() = copy(fontFamily = fam ?: fontFamily, fontWeight = w ?: fontWeight)
+    return b.copy(
+        displayLarge = b.displayLarge.x(), displayMedium = b.displayMedium.x(), displaySmall = b.displaySmall.x(),
+        headlineLarge = b.headlineLarge.x(), headlineMedium = b.headlineMedium.x(), headlineSmall = b.headlineSmall.x(),
+        titleLarge = b.titleLarge.x(), titleMedium = b.titleMedium.x(), titleSmall = b.titleSmall.x(),
+        bodyLarge = b.bodyLarge.x(), bodyMedium = b.bodyMedium.x(), bodySmall = b.bodySmall.x(),
+        labelLarge = b.labelLarge.x(), labelMedium = b.labelMedium.x(), labelSmall = b.labelSmall.x(),
+    )
+}
+
+/** Фон приложения: ровный, виньетка, градиент, свечение, зерно или своя картинка. */
+@Composable
+fun AppBackground(d: Design, cs: ColorScheme) {
     val dark = cs.background.luminance() < 0.5f
-    val base = if (d.glowPurple) (if (dark) Color(0xFF6A3BD0) else Color(0xFF9B7BFF)) else cs.primary
-    val a = ((if (dark) 0.55f else 0.30f) * d.glowA * 2f).coerceIn(0f, 0.9f)
-    return Brush.radialGradient(listOf(base.copy(alpha = a), Color.Transparent), center = Offset(540f, 0f), radius = 1100f)
+    when (d.bgMode) {
+        1 -> Canvas(Modifier.fillMaxSize()) {
+            val shade = (if (dark) Color.Black else Color(0xFF3A3A48)).copy(alpha = (d.bgDim * 1.2f).coerceIn(0f, 0.9f))
+            drawRect(Brush.radialGradient(listOf(Color.Transparent, shade), center = center, radius = size.maxDimension * 0.75f))
+        }
+        2 -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.primary.copy(alpha = 0.22f), Color.Transparent, cs.secondary.copy(alpha = 0.12f)))))
+        3 -> Canvas(Modifier.fillMaxSize()) {
+            val base = if (d.glowPurple) (if (dark) Color(0xFF6A3BD0) else Color(0xFF9B7BFF)) else cs.primary
+            val a = ((if (dark) 0.55f else 0.30f) * d.glowA * 2f).coerceIn(0f, 0.9f)
+            drawRect(Brush.radialGradient(listOf(base.copy(alpha = a), Color.Transparent), center = Offset(size.width / 2f, 0f), radius = size.width * 1.1f))
+        }
+        4 -> {
+            val pts = remember { val r = kotlin.random.Random(5); List(3000) { Offset(r.nextFloat(), r.nextFloat()) } }
+            Canvas(Modifier.fillMaxSize()) {
+                val c = (if (dark) Color.White else Color.Black).copy(alpha = 0.07f)
+                drawPoints(pts.map { Offset(it.x * size.width, it.y * size.height) }, PointMode.Points, c, strokeWidth = 2f)
+            }
+        }
+        5 -> {
+            val ctx = LocalContext.current
+            LaunchedEffect(Look.bgVersion) { Look.bgImage = withContext(Dispatchers.IO) { Look.loadBg(ctx) } }
+            val img = Look.bgImage
+            if (img != null) {
+                Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(cs.background.copy(alpha = d.bgDim.coerceIn(0f, 0.95f))))
+            }
+        }
+        else -> {}
+    }
 }
 
 /** Карточка-переход в подраздел настроек. */
@@ -139,92 +217,15 @@ internal fun BackRow(onBack: () -> Unit) {
     }
 }
 
-/** Предпросмотр: карточка, кнопки, переключатель и быстрые команды с выбранными настройками. */
 @Composable
-private fun DesignPreview(d: Design) {
-    val base = LocalBase.current ?: MaterialTheme.colorScheme
-    val dark = base.background.luminance() < 0.5f
-    val sc = styledScheme(base, dark, d.bgMix)
-    MaterialTheme(colorScheme = sc, shapes = MaterialTheme.shapes, typography = MaterialTheme.typography) {
-        CompositionLocalProvider(LocalDesign provides d) {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = sc.background, contentColor = sc.onBackground,
-                border = BorderStroke(1.dp, sc.outline.copy(alpha = 0.3f))) {
-                Box(Modifier.fillMaxWidth()) {
-                    glowBrush(d, sc)?.let { g -> Box(Modifier.matchParentSize().background(g)) }
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(APP_NAME, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Surface(shape = RoundedCornerShape(50), color = sc.surfaceContainer, contentColor = sc.onSurfaceVariant) {
-                                Text("v$APP_VERSION", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp)
-                            }
-                        }
-                        GlassCard {
-                            Text(t("Карточка", "Card"), style = MaterialTheme.typography.titleMedium, color = sc.secondary)
-                            Text(t("Так выглядят разделы и настройки", "This is how sections and settings look"), color = sc.onSurfaceVariant, fontSize = 13.sp)
-                            Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BButton(t("Кнопка", "Button"), {})
-                                BButton(t("Тональная", "Tonal"), {}, tonal = true)
-                            }
-                            SwitchRow(t("Переключатель", "Switch"), true) {}
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            QuickTile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), Modifier.weight(1f)) {}
-                            QuickTile(Icons.Filled.Backup, t("Копия данных", "Data backup"), Modifier.weight(1f)) {}
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String = "", fmt: String = "%.0f", onChange: (Float) -> Unit) {
+internal fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String = "", fmt: String = "%.0f",
+                           onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = cs.onSurfaceVariant, fontSize = 13.sp)
         Text(fmt.format(value) + unit, color = cs.onSurfaceVariant, fontSize = 13.sp)
     }
-    Slider(value, onChange, valueRange = range)
-}
-
-@Composable
-fun StyleScreen(vm: MainVM) {
-    val ctx = LocalContext.current
-    var pending by remember { mutableStateOf(Look.design) }
-    Screen(t("Оформление", "Design"), t("Настройте внешний вид и посмотрите предпросмотр", "Tune the look and check the preview")) {
-        BackRow { vm.sub3 = 0 }
-        DesignPreview(pending)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BButton(t("Применить", "Apply"), { Look.design = pending; pending.save(ctx) }, enabled = pending != Look.design)
-            BButton(t("Сбросить", "Reset"), { pending = Design(); Look.design = Design(); Design().save(ctx) }, tonal = true)
-        }
-        SectionCard(t("Карточки", "Cards")) {
-            LabeledSlider(t("Скругление", "Corner radius"), pending.radius, 12f..36f, " dp") { pending = pending.copy(radius = it) }
-            LabeledSlider(t("Непрозрачность", "Opacity"), pending.cardAlpha * 100f, 50f..100f, " %") { pending = pending.copy(cardAlpha = it / 100f) }
-            SwitchRow(t("Обводка карточек и плиток", "Outline on cards and tiles"), pending.outline) { pending = pending.copy(outline = it) }
-            if (pending.outline) {
-                LabeledSlider(t("Толщина обводки", "Outline width"), pending.outlineW, 0.5f..3f, " dp", "%.1f") { pending = pending.copy(outlineW = it) }
-                LabeledSlider(t("Яркость обводки", "Outline strength"), pending.outlineA * 100f, 5f..80f, " %") { pending = pending.copy(outlineA = it / 100f) }
-            }
-        }
-        SectionCard(t("Кнопки", "Buttons")) {
-            ChipRow(listOf(t("Пилюля", "Pill"), t("Скруглённые", "Rounded")), if (pending.pill) 0 else 1) { pending = pending.copy(pill = it == 0) }
-            SwitchRow(t("Обводка кнопок", "Button outline"), pending.btnOutline) { pending = pending.copy(btnOutline = it) }
-            LabeledSlider(t("Высота плиток быстрых команд", "Quick tile height"), pending.tileH, 56f..96f, " dp") { pending = pending.copy(tileH = it) }
-        }
-        SectionCard(t("Фон", "Background")) {
-            LabeledSlider(t("Нейтральность фона", "Background neutrality"), pending.bgMix * 100f, 0f..100f, " %") { pending = pending.copy(bgMix = it / 100f) }
-            SwitchRow(t("Свечение сверху экрана", "Glow at the top of the screen"), pending.glow) { pending = pending.copy(glow = it) }
-            if (pending.glow) {
-                LabeledSlider(t("Сила свечения", "Glow strength"), pending.glowA * 100f, 5f..100f, " %") { pending = pending.copy(glowA = it / 100f) }
-                ChipRow(listOf(t("Цвет акцента", "Accent color"), t("Фиолетовое", "Purple")), if (pending.glowPurple) 1 else 0) { pending = pending.copy(glowPurple = it == 1) }
-            }
-        }
-        Text(t("«Сбросить» возвращает оформление по умолчанию.", "“Reset” restores the default design."),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-    }
+    Slider(value, onChange, valueRange = range, onValueChangeFinished = onDone)
 }
 
 // ============================================================ Пасхалки

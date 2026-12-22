@@ -94,6 +94,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -160,34 +163,44 @@ fun CoreTheme(content: @Composable () -> Unit) {
         background = Color.Black, surface = Color.Black,
         surfaceContainer = Color(0xFF0E0E10), surfaceContainerHigh = Color(0xFF17171B),
     )
-    val scheme = Eggs.tinted(styledScheme(base, dark, Look.design.bgMix), dark)
+    val dz = Look.design
+    val scheme = mutedScheme(Eggs.tinted(styledScheme(base, dark, dz.bgMix), dark), dz.muted)
     val view = LocalView.current
     SideEffect {
         val w = (view.context as? android.app.Activity)?.window
         if (w != null) {
             val ic = WindowCompat.getInsetsController(w, view)
-            ic.isAppearanceLightStatusBars = !dark
-            ic.isAppearanceLightNavigationBars = !dark
+            val lightBars = when (dz.sysBars) { 1 -> false; 2 -> true; else -> !dark }
+            ic.isAppearanceLightStatusBars = lightBars
+            ic.isAppearanceLightNavigationBars = lightBars
         }
     }
     CompositionLocalProvider(LocalDesign provides Look.design, LocalBase provides base) {
-        MaterialTheme(
-            colorScheme = scheme,
-            shapes = Shapes(
-                small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(20.dp),
-                large = RoundedCornerShape(26.dp), extraLarge = RoundedCornerShape(32.dp),
-            ),
-            content = content,
-        )
+        val dn = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(dn.density, dn.fontScale * dz.fontScale)) {
+            MaterialTheme(
+                colorScheme = scheme,
+                typography = appTypography(dz),
+                shapes = Shapes(
+                    small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(20.dp),
+                    large = RoundedCornerShape(26.dp), extraLarge = RoundedCornerShape(32.dp),
+                ),
+                content = content,
+            )
+        }
     }
 }
 
 /** «Пружинка» как в iOS: при нажатии элемент сжимается и возвращается с отскоком. */
 fun Modifier.bounce(src: MutableInteractionSource, pressed: Float = 0.92f): Modifier = composed {
+    val d = LocalDesign.current
+    val haptic = LocalHapticFeedback.current
     val down by src.collectIsPressedAsState()
+    LaunchedEffect(down) { if (down && d.haptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val target = if (down && d.springy) 1f - (1f - pressed) * d.springPower else 1f
     val scale by animateFloatAsState(
-        if (down) pressed else 1f,
-        spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium), label = "spring",
+        target,
+        if (d.springy) spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium) else tween(90), label = "spring",
     )
     graphicsLayer { scaleX = scale; scaleY = scale }
 }
@@ -195,11 +208,12 @@ fun Modifier.bounce(src: MutableInteractionSource, pressed: Float = 0.92f): Modi
 @Composable
 internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val d = LocalDesign.current
     Surface(
         modifier.fillMaxWidth(), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface,
-        border = cardBorder(),
-    ) { Column(Modifier.padding(18.dp), content = content) }
+        shadowElevation = d.shadow.dp, border = cardBorder(),
+    ) { Column(Modifier.padding(d.pad.dp), content = content) }
 }
 
 @Composable
@@ -233,14 +247,15 @@ internal fun SmallButton(text: String, onClick: () -> Unit) {
 
 @Composable
 internal fun Screen(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val gap = LocalDesign.current.gap.dp
+    LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
         item {
             Column(Modifier.padding(start = 6.dp, top = 8.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                 if (subtitle != null) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item { Column(verticalArrangement = Arrangement.spacedBy(14.dp), content = content) }
+        item { Column(verticalArrangement = Arrangement.spacedBy(gap), content = content) }
     }
 }
 
@@ -295,7 +310,7 @@ fun AppScreen(vm: MainVM) {
 
     Surface(Modifier.fillMaxSize(), color = cs.background, contentColor = cs.onBackground) {
         Box(Modifier.fillMaxSize()) {
-            glowBrush(LocalDesign.current, cs)?.let { g -> Box(Modifier.fillMaxSize().background(g)) }
+            AppBackground(LocalDesign.current, cs)
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 Crossfade(vm.tab, label = "tab") { tab ->
                     when (tab) {
@@ -306,6 +321,7 @@ fun AppScreen(vm: MainVM) {
                     }
                 }
             }
+            if (vm.tab == 3 && vm.about) AboutScreen(vm)
             EggOverlay()
             AnimatedVisibility(
                 visible = !imeOpen && !(vm.tab == 3 && vm.about), modifier = Modifier.align(Alignment.BottomCenter),
@@ -472,7 +488,7 @@ private fun PowerButton(running: Boolean, starting: Boolean, enabled: Boolean, o
     val rot by rememberInfiniteTransition(label = "rot").animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "rot")
     val src = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(210.dp).bounce(src, 0.94f).clip(CircleShape)
+        Modifier.size(LocalDesign.current.powerSize.dp).bounce(src, 0.94f).clip(CircleShape)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -511,6 +527,7 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
     val run = vm.run
     val st = vm.status
     val cs = MaterialTheme.colorScheme
+    val dz = LocalDesign.current
     val starting = run.active && run.state != "running"
     val title = when {
         run.running -> t("Работает", "Running")
@@ -521,13 +538,13 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
     }
     val color = when { run.running -> Good; run.active -> Warn; run.state == "error" -> Bad; else -> Slow }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+    LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(dz.gap.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(APP_NAME, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                vm.botVersion?.let { bv ->
+                vm.botVersion?.takeIf { dz.showBotPill }?.let { bv ->
                     Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainer, contentColor = cs.onSurfaceVariant) {
                         Text(bv, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 110.dp), fontSize = 12.sp,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -570,7 +587,7 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                 }
             }
         }
-        if (run.running) item {
+        if (run.running && dz.showPing) item {
             SectionCard(t("Пинг Telegram", "Telegram ping")) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(st?.let { s -> s.ping?.let { "${it.toInt()} ${t("мс", "ms")}" } ?: t("недоступен", "unavailable") } ?: t("измеряю…", "measuring…"),
@@ -580,7 +597,7 @@ fun HomeScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                 }
             }
         }
-        if (run.running) item {
+        if (run.running && dz.showSummary) item {
             SectionCard(t("Сводка", "Summary")) {
                 InfoRow(Good, t("Очередь", "Queue"), t("нет", "none"))
                 InfoRow(Good, t("Свободная память", "Free memory"), memory(ctx))
@@ -1107,59 +1124,8 @@ internal fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Un
     }
 }
 
-private val SWATCH_HUES = listOf(215f, 185f, 150f, 50f, 28f, 0f, 330f, 265f)
-
 @Composable
-private fun AppearanceCard() {
-    val ctx = LocalContext.current
-    val cs = MaterialTheme.colorScheme
-    val canDynamic = Build.VERSION.SDK_INT >= 31
-    SectionCard(t("Внешний вид", "Appearance")) {
-        Text(t("Тема", "Theme"), color = cs.onSurfaceVariant, fontSize = 13.sp)
-        ChipRow(listOf(t("Как в системе", "System"), t("Светлая", "Light"), t("Тёмная", "Dark")), Look.theme) {
-            Look.theme = it; Prefs.set(ctx, "theme", it.toString())
-        }
-        Spacer(Modifier.height(10.dp))
-        if (canDynamic) SwitchRow(t("Цвета из обоев (Material You)", "Wallpaper colors (Material You)"), Look.dynamic) {
-            Look.dynamic = it; Prefs.set(ctx, "dynamic", if (it) "1" else "0")
-        }
-        val custom = !(canDynamic && Look.dynamic)
-        Text(t("Свой цвет", "Accent color") + if (!custom) t(" (включится, когда выключены цвета из обоев)", " (used when wallpaper colors are off)") else "",
-            color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            SWATCH_HUES.forEach { h ->
-                val sel = custom && abs(Look.hue - h) < 1f
-                Box(
-                    Modifier.size(34.dp).clip(CircleShape).background(Color.hsl(h, 0.8f, 0.58f))
-                        .then(if (sel) Modifier.border(3.dp, cs.onBackground, CircleShape) else Modifier)
-                        .clickable { Look.hue = h; Look.dynamic = false; Prefs.set(ctx, "hue", h.toString()); Prefs.set(ctx, "dynamic", "0") },
-                )
-            }
-        }
-        Slider(
-            value = Look.hue, onValueChange = { Look.hue = it; Look.dynamic = false },
-            onValueChangeFinished = { Prefs.set(ctx, "hue", Look.hue.toString()); Prefs.set(ctx, "dynamic", "0") },
-            valueRange = 0f..360f,
-        )
-        SwitchRow(t("Чёрный фон в тёмной теме (AMOLED)", "Pure black background in dark theme (AMOLED)"), Look.amoled) {
-            Look.amoled = it; Prefs.set(ctx, "amoled", if (it) "1" else "0")
-        }
-    }
-}
-
-@Composable
-private fun LanguageCard() {
-    val ctx = LocalContext.current
-    val codes = listOf("system", "ru", "en")
-    SectionCard(t("Язык", "Language")) {
-        ChipRow(listOf(t("Как в системе", "System"), "Русский", "English"), codes.indexOf(Lang.code).coerceAtLeast(0)) {
-            Lang.code = codes[it]; Prefs.set(ctx, "lang", codes[it])
-        }
-    }
-}
-
-@Composable
-private fun IconChoice(i: Int, selected: Boolean, label: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun IconChoice(i: Int, selected: Boolean, label: String, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val round = i < 2
     val bg = when (i) { 0 -> Color.White; 1 -> Color.Black; 2 -> Color(0xFFD9DEE8); else -> Color(0xFF2A2F3A) }
@@ -1180,38 +1146,18 @@ private fun IconChoice(i: Int, selected: Boolean, label: String, modifier: Modif
 }
 
 @Composable
-private fun IconCard() {
-    val ctx = LocalContext.current
-    val labels = listOf(t("Белый", "White"), t("Чёрный", "Black"), t("Без фона, тёмный", "No bg, dark"), t("Без фона, светлый", "No bg, light"))
-    SectionCard(t("Значок приложения", "App icon")) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            labels.forEachIndexed { i, l ->
-                IconChoice(i, Look.icon == i, l, Modifier.weight(1f)) {
-                    Look.icon = i; Prefs.set(ctx, "icon", i.toString())
-                    runCatching { IconSwitcher.apply(ctx, i) }
-                }
-            }
-        }
-        Text(t("Варианты «без фона» показываются без подложки и маски — лаунчер может добавить свою. Значок на рабочем столе обновляется не сразу; закреплённый ярлык старого значка может пропасть — добавьте новый.",
-            "The “no bg” variants have no backing or mask — your launcher may add its own. The home-screen icon may take a moment to update; a pinned shortcut of the old icon may disappear — add a new one."),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
 fun SettingsScreen(vm: MainVM) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    BackHandler(enabled = vm.about || vm.sub3 != 0) { vm.about = false; vm.sub3 = 0 }
-    if (vm.about) { AboutScreen(vm); return }
-    if (vm.sub3 == 2) { StyleScreen(vm); return }
+    BackHandler(enabled = vm.about || vm.sub3 != 0) {
+        if (vm.about) vm.about = false else if (vm.sub3 == 2 && vm.cust != 0) vm.cust = 0 else vm.sub3 = 0
+    }
+    if (vm.about) return
+    if (vm.sub3 == 2) { CustomizeScreen(vm); return }
     if (vm.sub3 == 3) { EggsScreen(vm); return }
     Screen(t("Настройки", "Settings")) {
-        AppearanceCard()
-        NavCard(Icons.Filled.Tune, t("Оформление", "Design"), t("Скругление, обводка, кнопки, фон", "Corners, outline, buttons, background")) { vm.sub3 = 2 }
+        NavCard(Icons.Filled.Tune, t("Кастомизация", "Customization"), t("Цвет, шрифты, форма, фон, язык, значок", "Color, fonts, shape, background, language, icon")) { vm.cust = 0; vm.sub3 = 2 }
         NavCard(Icons.Filled.Star, t("Пасхалки", "Easter eggs"), t("Хеллоуин, Новый год и другие праздники", "Halloween, New Year and other holidays")) { vm.sub3 = 3 }
-        LanguageCard()
-        IconCard()
         SectionCard(t("Режим работы", "Run mode")) {
             Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(true, {}); Text(t("На этом телефоне", "On this phone")) }
             Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(false, {}, enabled = false); Text(t("На сервере (скоро)", "On a server (soon)"), color = cs.onSurfaceVariant) }
@@ -1283,6 +1229,23 @@ private fun UpdateButton(label: String, progress: Float?, enabled: Boolean, onCl
 }
 
 @Composable
+private fun AboutSec(dark: Boolean, card: Color, content: @Composable ColumnScope.() -> Unit) {
+    if (dark) Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    else Surface(shape = RoundedCornerShape(24.dp), color = card) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+@Composable
+private fun AboutLine(label: String, value: String, tx: Color, tx2: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = tx, fontSize = 17.sp)
+        Text(value, color = tx2, fontSize = 15.sp)
+    }
+}
+
+/** «О приложении»: постоянный вид, не зависит от настроек оформления. Тёмный — как на скриншоте, светлый — как «О телефоне» в HyperOS. */
+@Composable
 private fun AboutScreen(vm: MainVM) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -1297,22 +1260,42 @@ private fun AboutScreen(vm: MainVM) {
     val pct = if (vm.dlTotal > 0) (vm.dlBytes * 100 / vm.dlTotal).toInt() else 0
     val frac = if (vm.dlTotal > 0) vm.dlBytes.toFloat() / vm.dlTotal else 0f
 
-    Box(Modifier.fillMaxSize()) {
+    val dark = cs.background.luminance() < 0.5f
+    val bg = if (dark) Color.Black else Color(0xFFF3F1FA)
+    val card = Color.White
+    val tx = if (dark) Color.White else Color(0xFF111111)
+    val tx2 = if (dark) Color(0xFF9A9AA0) else Color(0xFF70747C)
+    val line = if (dark) Color(0xFF2E2E32) else Color(0xFFE3E3EA)
+
+    Box(Modifier.fillMaxSize().background(bg)) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (dark) {
+                drawRect(Brush.radialGradient(listOf(Color(0xFF5A6078).copy(alpha = 0.75f), Color.Transparent),
+                    center = Offset(size.width / 2f, 0f), radius = size.width * 1.05f))
+            } else {
+                drawRect(Brush.radialGradient(listOf(Color(0xFFC9C6F7).copy(alpha = 0.95f), Color.Transparent),
+                    center = Offset(size.width * 0.1f, size.height * 0.18f), radius = size.width * 0.95f))
+                drawRect(Brush.radialGradient(listOf(Color(0xFFFAC4DB).copy(alpha = 0.95f), Color.Transparent),
+                    center = Offset(size.width * 0.95f, size.height * 0.1f), radius = size.width * 0.9f))
+                drawRect(Brush.radialGradient(listOf(Color(0xFFC3DCF7).copy(alpha = 0.9f), Color.Transparent),
+                    center = Offset(size.width * 0.85f, size.height * 0.5f), radius = size.width * 0.9f))
+            }
+        }
         LazyColumn(
-            contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 170.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+            Modifier.statusBarsPadding(),
+            contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 170.dp), verticalArrangement = Arrangement.spacedBy(if (dark) 18.dp else 12.dp),
         ) {
             item { Row(Modifier.fillMaxWidth()) { BackRow { vm.about = false } } }
             item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(painterResource(R.drawable.logo_mark), null, Modifier.width(64.dp), colorFilter = ColorFilter.tint(cs.onBackground))
-                    Spacer(Modifier.height(14.dp))
-                    Text(buildAnnotatedString {
-                        append("Millenium ")
-                        withStyle(SpanStyle(color = cs.primary)) { append("Core") }
-                    }, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.fillMaxWidth().padding(vertical = if (dark) 0.dp else 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (dark) {
+                        Image(painterResource(R.drawable.logo_mark), null, Modifier.width(64.dp), colorFilter = ColorFilter.tint(tx))
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    Text("Millenium Core", color = tx, fontSize = if (dark) 34.sp else 40.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text(if (newer && info != null) "v${info.version}" + (if (info.size > 0) " | " + mb(info.size) else "") else "v$APP_VERSION",
-                        color = cs.onSurfaceVariant)
+                        color = tx2)
                     val state = when {
                         vm.updBusy -> t("Проверяю обновления…", "Checking for updates…")
                         vm.updError != null -> t("Не удалось проверить: ", "Could not check: ") + vm.updError
@@ -1321,66 +1304,77 @@ private fun AboutScreen(vm: MainVM) {
                         else -> ""
                     }
                     if (state.isNotBlank()) Text(state, color = if (vm.updError != null) cs.error else cs.primary, fontSize = 13.sp)
-                    Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                    if (dark) Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", color = tx2, fontSize = 12.sp)
                 }
             }
-            item { HorizontalDivider(color = cs.outline.copy(alpha = 0.35f)) }
+            if (!dark) item {
+                AboutSec(false, card) {
+                    AboutLine(t("Версия приложения", "App version"), "v$APP_VERSION", tx, tx2)
+                    HorizontalDivider(color = line)
+                    AboutLine(t("Версия бота", "Bot version"), vm.botVersion ?: "—", tx, tx2)
+                    HorizontalDivider(color = line)
+                    AboutLine(t("Версия Android", "Android version"), "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", tx, tx2)
+                    HorizontalDivider(color = line)
+                    AboutLine(t("Устройство", "Device"), Build.MODEL, tx, tx2)
+                }
+            }
+            if (dark) item { HorizontalDivider(color = line) }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(t("Что нового", "What's new") + " · v$shown", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    if (items.isEmpty()) Text(t("Нет данных", "No data"), color = cs.onSurfaceVariant)
-                    items.forEach { Text("•  $it", color = cs.onSurfaceVariant, fontSize = 15.sp) }
+                AboutSec(dark, card) {
+                    Text(t("Что нового", "What's new") + " · v$shown", color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    if (items.isEmpty()) Text(t("Нет данных", "No data"), color = tx2)
+                    items.forEach { Text("•  $it", color = tx2, fontSize = 15.sp) }
                 }
             }
             if (newer) {
-                item { HorizontalDivider(color = cs.outline.copy(alpha = 0.35f)) }
+                if (dark) item { HorizontalDivider(color = line) }
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(t("Внимание!", "Attention!"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    AboutSec(dark, card) {
+                        Text(t("Внимание!", "Attention!"), color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         Text(t("•  Файлы бота, ключи и настройки сохранятся: обновление ставится поверх.", "•  Bot files, keys and settings are kept: the update installs over the current app."),
-                            color = cs.onSurfaceVariant, fontSize = 15.sp)
+                            color = tx2, fontSize = 15.sp)
                         Text(t("•  Во время загрузки нажмите на кнопку, чтобы поставить её на паузу, и ещё раз — чтобы продолжить.", "•  While downloading, tap the button to pause and tap again to resume."),
-                            color = cs.onSurfaceVariant, fontSize = 15.sp)
+                            color = tx2, fontSize = 15.sp)
                         Text(t("•  Android попросит подтвердить установку, а при первой установке — разрешить её из этого приложения.", "•  Android will ask you to confirm the install and, the first time, to allow installs from this app."),
-                            color = cs.onSurfaceVariant, fontSize = 15.sp)
+                            color = tx2, fontSize = 15.sp)
                         if (vm.dlError != null) Text(t("Ошибка загрузки: ", "Download error: ") + vm.dlError, color = cs.error, fontSize = 14.sp)
                     }
                 }
             }
-            item { HorizontalDivider(color = cs.outline.copy(alpha = 0.35f)) }
+            if (dark) item { HorizontalDivider(color = line) }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(t("История изменений", "Changelog"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                AboutSec(dark, card) {
+                    Text(t("История изменений", "Changelog"), color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     notes.forEach { n ->
                         var exp by remember(n.version) { mutableStateOf(false) }
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { exp = !exp }.padding(vertical = 6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("v${n.version}", fontWeight = FontWeight.SemiBold)
+                                Text("v${n.version}", color = tx, fontWeight = FontWeight.SemiBold)
                                 if (n.version == APP_VERSION) {
                                     Spacer(Modifier.width(8.dp))
                                     Text(t("текущая", "current"), color = cs.primary, fontSize = 12.sp)
                                 }
                                 Spacer(Modifier.weight(1f))
-                                if (n.date.isNotBlank()) Text(n.date, color = cs.onSurfaceVariant, fontSize = 12.sp)
-                                Icon(if (exp) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = cs.onSurfaceVariant)
+                                if (n.date.isNotBlank()) Text(n.date, color = tx2, fontSize = 12.sp)
+                                Icon(if (exp) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = tx2)
                             }
-                            if (exp) n.items.forEach { Text("•  $it", Modifier.padding(top = 4.dp, start = 4.dp), color = cs.onSurfaceVariant, fontSize = 14.sp) }
+                            if (exp) n.items.forEach { Text("•  $it", Modifier.padding(top = 4.dp, start = 4.dp), color = tx2, fontSize = 14.sp) }
                         }
                     }
                 }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(t("Репозиторий", "Repository"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                AboutSec(dark, card) {
+                    Text(t("Репозиторий", "Repository"), color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Text(Updates.REPO_URL, color = cs.primary, modifier = Modifier.clickable { open(Updates.REPO_URL) })
                     Text(t("Приложение для личного пользования. Код бота в него не встроен: он загружается из архива или папки.",
-                        "A personal app. The bot code is not built in: it is loaded from an archive or a folder."), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                        "A personal app. The bot code is not built in: it is loaded from an archive or a folder."), color = tx2, fontSize = 13.sp)
                 }
             }
         }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, cs.background)))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, bg)))
                 .padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 14.dp).navigationBarsPadding(),
         ) {
             when {

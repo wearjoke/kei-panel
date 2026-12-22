@@ -1,6 +1,7 @@
 package app.milleniumcore
 
 import android.content.ComponentName
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
@@ -8,6 +9,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import java.util.Locale
 
@@ -46,6 +49,20 @@ object Look {
     var amoled by mutableStateOf(false)          // чёрный фон в тёмной теме
     var icon by mutableIntStateOf(0)             // вариант значка
     var design by mutableStateOf(Design())       // настройки оформления
+    var bgImage by mutableStateOf<ImageBitmap?>(null)   // своя картинка фона
+    var bgVersion by mutableIntStateOf(0)
+
+    fun loadBg(c: Context): ImageBitmap? {
+        val f = File(c.filesDir, "bg.jpg")
+        if (!f.exists()) return null
+        return runCatching {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.path, o)
+            var s = 1
+            while (maxOf(o.outWidth, o.outHeight) / s > 2000) s *= 2
+            BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+        }.getOrNull()
+    }
 
     fun load(c: Context) {
         theme = Prefs.get(c, "theme", "0").toIntOrNull() ?: 0
