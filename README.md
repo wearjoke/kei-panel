@@ -58,3 +58,8 @@ New repository secret, имя `KEYSTORE_PASS`. Файлы `millenium.p12` и `mi
 
 Если новая версия бота потребует пакет, которого нет в `app/build.gradle.kts` (блок `chaquopy → pip`),
 добавьте `install("пакет")` и пересоберите APK. Сейчас: requests, aiosqlite, pillow.
+
+## Авторы
+
+- [@wearjoke](https://github.com/wearjoke) — автор проекта
+- Claude (Anthropic) — соавтор кода приложения
