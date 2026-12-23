@@ -324,7 +324,7 @@ fun AppScreen(vm: MainVM) {
             if (vm.tab == 3 && vm.about) AboutScreen(vm)
             EggOverlay()
             AnimatedVisibility(
-                visible = !imeOpen && !(vm.tab == 3 && vm.about), modifier = Modifier.align(Alignment.BottomCenter),
+                visible = !imeOpen && !(vm.tab == 3 && (vm.about || (vm.sub3 == 2 && vm.cust == 8))), modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
             ) {
                 Box {
