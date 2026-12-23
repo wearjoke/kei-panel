@@ -25,7 +25,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -59,8 +62,9 @@ data class Design(
     val bgMode: Int = 0, val bgDim: Float = 0.35f, val glowA: Float = 0.5f, val sysBars: Int = 0,
     val bg2On: Boolean = false, val bg2Hue: Float = 300f,
     // жидкое стекло
-    val glass: Boolean = false, val glassAlpha: Float = 0.22f, val glassRim: Float = 0.6f, val glassShine: Float = 0.5f,
+    val glass: Boolean = false, val glassAlpha: Float = 0.18f, val glassRim: Float = 0.6f, val glassShine: Float = 0.5f,
     val glassTint: Float = 0.25f, val glassBlobs: Boolean = true, val glassNav: Boolean = true,
+    val glassBlur: Float = 16f, val glassRefract: Float = 0.5f, val glassScrim: Float = 0.25f, val glassLive: Boolean = true,
     // движение
     val springy: Boolean = true, val springPower: Float = 1f, val haptic: Boolean = false,
     // главный экран
@@ -77,8 +81,9 @@ data class Design(
         p("dens", dens); p("pill", pill); p("btnOutline", btnOutline); p("tileH", tileH)
         p("neutral", bgMix); p("muted", muted); p("fontScale", fontScale); p("fontFamily", fontFamily); p("fontWeight", fontWeight)
         p("bgKind", bgMode); p("bgDim", bgDim); p("glowA", glowA); p("sysBars", sysBars); p("bg2On", bg2On); p("bg2Hue", bg2Hue)
-        p("glass", glass); p("glassAlpha", glassAlpha); p("glassRim", glassRim); p("glassShine", glassShine)
+        p("glass", glass); p("glassAlpha2", glassAlpha); p("glassRim", glassRim); p("glassShine", glassShine)
         p("glassTint", glassTint); p("glassBlobs", glassBlobs); p("glassNav", glassNav)
+        p("glassBlur", glassBlur); p("glassRefract", glassRefract); p("glassScrim", glassScrim); p("glassLive", glassLive)
         p("springy", springy); p("springPower", springPower); p("haptic", haptic)
         p("showPing", showPing); p("showSummary", showSummary); p("showBotPill", showBotPill); p("powerSize", powerSize)
         p("showVitrine", showVitrine)
@@ -98,9 +103,11 @@ data class Design(
                 fontFamily = i("fontFamily", d.fontFamily), fontWeight = i("fontWeight", d.fontWeight),
                 bgMode = i("bgKind", d.bgMode), bgDim = f("bgDim", d.bgDim), glowA = f("glowA", d.glowA), sysBars = i("sysBars", d.sysBars),
                 bg2On = b("bg2On", d.bg2On), bg2Hue = f("bg2Hue", d.bg2Hue),
-                glass = b("glass", d.glass), glassAlpha = f("glassAlpha", d.glassAlpha), glassRim = f("glassRim", d.glassRim),
+                glass = b("glass", d.glass), glassAlpha = f("glassAlpha2", d.glassAlpha), glassRim = f("glassRim", d.glassRim),
                 glassShine = f("glassShine", d.glassShine), glassTint = f("glassTint", d.glassTint),
                 glassBlobs = b("glassBlobs", d.glassBlobs), glassNav = b("glassNav", d.glassNav),
+                glassBlur = f("glassBlur", d.glassBlur), glassRefract = f("glassRefract", d.glassRefract),
+                glassScrim = f("glassScrim", d.glassScrim), glassLive = b("glassLive", d.glassLive),
                 springy = b("springy", d.springy), springPower = f("springPower", d.springPower), haptic = b("haptic", d.haptic),
                 showPing = b("showPing", d.showPing), showSummary = b("showSummary", d.showSummary),
                 showBotPill = b("showBotPill", d.showBotPill), powerSize = f("powerSize", d.powerSize),
@@ -119,15 +126,13 @@ fun cardShape() = RoundedCornerShape(LocalDesign.current.radius.dp)
 @Composable
 fun cardColor(): Color {
     val d = LocalDesign.current
-    val cs = MaterialTheme.colorScheme
-    return if (d.glass) lerp(cs.surfaceContainer, cs.primary, d.glassTint * 0.5f).copy(alpha = d.glassAlpha)
-    else cs.surfaceContainer.copy(alpha = d.cardAlpha)
+    return if (d.glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = d.cardAlpha)
 }
 
 @Composable
 fun cardBorder(): BorderStroke? {
     val d = LocalDesign.current
-    if (d.glass) return glassBorder(d)
+    if (d.glass) return null
     return if (!d.outline) null else BorderStroke(d.outlineW.dp, MaterialTheme.colorScheme.outline.copy(alpha = d.outlineA))
 }
 
@@ -146,11 +151,9 @@ fun Modifier.sheen(shape: androidx.compose.ui.graphics.Shape, k: Float): Modifie
         ))
     }
 
+/** Раньше рисовал блик; теперь стекло собирается слоями в GlassBox, а это — заглушка для совместимости. */
 @Composable
-fun Modifier.cardGlass(): Modifier {
-    val d = LocalDesign.current
-    return if (d.glass) this.sheen(cardShape(), d.glassShine) else this
-}
+fun Modifier.cardGlass(): Modifier = this
 
 /** Цвета приложения: базовая схема (из обоев или со своим акцентом) с более нейтральным плоским фоном. */
 fun styledScheme(base: ColorScheme, dark: Boolean, mix: Float): ColorScheme {
@@ -189,36 +192,49 @@ fun appTypography(d: Design): Typography {
     )
 }
 
-/** Фон приложения: ровный, градиент, свечение или своя картинка; для жидкого стекла поверх — цветные пятна. */
-@Composable
-fun AppBackground(d: Design, cs: ColorScheme) {
+/** Рисует фон приложения в заданной области: ровный, градиент, свечение или картинка; для стекла — цветные пятна. */
+fun DrawScope.drawAppBg(d: Design, cs: ColorScheme, img: ImageBitmap?, area: Size) {
+    if (area.width <= 0f || area.height <= 0f) return
     val dark = cs.background.luminance() < 0.5f
+    val w = area.width
+    val h = area.height
+    drawRect(cs.background, Offset.Zero, area)
     val c1 = cs.primary
     val c2 = if (d.bg2On) Color.hsl(d.bg2Hue, 0.75f, if (dark) 0.5f else 0.62f) else cs.secondary
     when (d.bgMode) {
-        1 -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c1.copy(alpha = 0.32f), Color.Transparent, c2.copy(alpha = 0.24f)))))
-        2 -> Canvas(Modifier.fillMaxSize()) {
+        1 -> drawRect(Brush.verticalGradient(listOf(c1.copy(alpha = 0.34f), c2.copy(alpha = 0.28f)), startY = 0f, endY = h), Offset.Zero, area)
+        2 -> {
             val a = ((if (dark) 0.55f else 0.30f) * d.glowA * 2f).coerceIn(0f, 0.9f)
-            drawRect(Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent), center = Offset(size.width / 2f, 0f), radius = size.width * 1.1f))
-            if (d.bg2On) drawRect(Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent), center = Offset(size.width / 2f, size.height), radius = size.width * 1.1f))
+            val r = if (d.bg2On) h * 0.75f else w * 1.1f
+            drawRect(Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent), center = Offset(w / 2f, 0f), radius = r), Offset.Zero, area)
+            if (d.bg2On) drawRect(Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent), center = Offset(w / 2f, h), radius = r), Offset.Zero, area)
         }
-        3 -> {
-            val ctx = LocalContext.current
-            LaunchedEffect(Look.bgVersion) { Look.bgImage = withContext(Dispatchers.IO) { Look.loadBg(ctx) } }
-            val img = Look.bgImage
-            if (img != null) {
-                Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(cs.background.copy(alpha = d.bgDim.coerceIn(0f, 0.95f))))
-            }
+        3 -> if (img != null) {
+            val iw = img.width.toFloat()
+            val ih = img.height.toFloat()
+            val sc = maxOf(w / iw, h / ih)
+            val sw = (w / sc).toInt().coerceAtLeast(1)
+            val sh = (h / sc).toInt().coerceAtLeast(1)
+            drawImage(img, IntOffset(((iw - sw) / 2f).toInt().coerceAtLeast(0), ((ih - sh) / 2f).toInt().coerceAtLeast(0)), IntSize(sw, sh),
+                IntOffset.Zero, IntSize(w.toInt(), h.toInt()))
+            drawRect(cs.background.copy(alpha = d.bgDim.coerceIn(0f, 0.95f)), Offset.Zero, area)
         }
         else -> {}
     }
-    if (d.glass && d.glassBlobs) Canvas(Modifier.fillMaxSize()) {
+    if (d.glass && d.glassBlobs) {
         val a = if (dark) 0.42f else 0.30f
-        drawRect(Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.15f, size.height * 0.18f), radius = size.width * 0.8f))
-        drawRect(Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.5f), radius = size.width * 0.8f))
-        drawRect(Brush.radialGradient(listOf(cs.tertiary.copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.3f, size.height * 0.92f), radius = size.width * 0.8f))
+        drawRect(Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent), center = Offset(w * 0.15f, h * 0.18f), radius = w * 0.8f), Offset.Zero, area)
+        drawRect(Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent), center = Offset(w * 0.92f, h * 0.5f), radius = w * 0.8f), Offset.Zero, area)
+        drawRect(Brush.radialGradient(listOf(cs.tertiary.copy(alpha = a), Color.Transparent), center = Offset(w * 0.3f, h * 0.92f), radius = w * 0.8f), Offset.Zero, area)
     }
+}
+
+/** Фон приложения на весь экран. */
+@Composable
+fun AppBackground(d: Design, cs: ColorScheme) {
+    val ctx = LocalContext.current
+    if (d.bgMode == 3) LaunchedEffect(Look.bgVersion) { Look.bgImage = withContext(Dispatchers.IO) { Look.loadBg(ctx) } }
+    Canvas(Modifier.fillMaxSize()) { drawAppBg(d, cs, Look.bgImage, size) }
 }
 
 /** Карточка-переход в подраздел настроек. */
@@ -230,6 +246,7 @@ fun NavCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) 
         onClick = onClick, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f).cardGlass(), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface, border = cardBorder(), interactionSource = src,
     ) {
+GlassBox(src) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = cs.secondary)
             Spacer(Modifier.width(14.dp))
@@ -239,7 +256,8 @@ fun NavCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) 
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
         }
-    }
+     }
+}
 }
 
 @Composable

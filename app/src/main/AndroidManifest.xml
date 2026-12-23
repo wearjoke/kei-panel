@@ -128,8 +128,8 @@
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_google"
-            android:roundIcon="@mipmap/ic_launcher_google"
+            android:icon="@mipmap/ic_launcher_google26"
+            android:roundIcon="@mipmap/ic_launcher_google26"
             android:label="Millenium Core">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -142,8 +142,8 @@
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_google26"
-            android:roundIcon="@mipmap/ic_launcher_google26"
+            android:icon="@mipmap/ic_launcher_google"
+            android:roundIcon="@mipmap/ic_launcher_google"
             android:label="Millenium Core">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -213,7 +213,7 @@ internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable Colum
         modifier.fillMaxWidth().cardGlass(), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface,
         border = cardBorder(),
-    ) { Column(Modifier.padding(d.pad.dp), content = content) }
+    ) { GlassBox { Column(Modifier.padding(d.pad.dp), content = content) } }
 }
 
 @Composable
@@ -234,6 +234,17 @@ internal fun BButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
     val m = modifier.bounce(src).heightIn(min = 48.dp)
     val shape = if (d.pill) RoundedCornerShape(50) else RoundedCornerShape((d.radius * 0.7f).dp)
     val border = if (d.btnOutline) BorderStroke(d.outlineW.dp, cs.outline.copy(alpha = maxOf(d.outlineA, 0.35f))) else null
+    if (d.glass) {
+        Box(
+            m.clip(shape).clickable(interactionSource = src, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlassBackdrop(Modifier.matchParentSize(), src, 100.dp)
+            if (!tonal || container != null) Box(Modifier.matchParentSize().background((container ?: cs.primary).copy(alpha = 0.30f)))
+            Text(text, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = cs.onSurface.copy(alpha = if (enabled) 1f else 0.4f), fontWeight = FontWeight.Medium)
+        }
+        return
+    }
     if (tonal) FilledTonalButton(onClick, m, enabled, shape = shape, border = border, interactionSource = src) { Text(text) }
     else Button(onClick, m, enabled, shape = shape, border = border, interactionSource = src,
         colors = if (container != null) ButtonDefaults.buttonColors(containerColor = container) else ButtonDefaults.buttonColors()) { Text(text) }
@@ -397,12 +408,13 @@ private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifi
 
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding()
-            .then(if (gl) Modifier.sheen(RoundedCornerShape(34.dp), dg.glassShine) else Modifier),
+            ,
         shape = RoundedCornerShape(34.dp),
-        color = if (gl) cs.surfaceContainerHigh.copy(alpha = 0.35f) else cs.surfaceContainerHigh.copy(alpha = 0.92f),
-        border = if (gl) glassBorder(dg) else BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
+        color = if (gl) Color.Transparent else cs.surfaceContainerHigh.copy(alpha = 0.92f),
+        border = if (gl) null else BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
         shadowElevation = if (gl) 0.dp else 12.dp,
     ) {
+GlassBox(null, 34.dp, gl) {
         Box(
             Modifier.padding(6.dp).fillMaxWidth()
                 .onSizeChanged { widthPx = it.width.toFloat() }
@@ -451,7 +463,8 @@ private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 }
             }
         }
-    }
+     }
+}
 }
 
 // ============================================================ Главная
@@ -669,6 +682,7 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                 color = cardColor(), contentColor = cs.onSurface,
                 border = cardBorder(), interactionSource = srcX,
             ) {
+GlassBox(srcX) {
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Terminal, null, tint = cs.secondary)
                     Spacer(Modifier.width(14.dp))
@@ -678,7 +692,8 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                     }
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
                 }
-            }
+             }
+}
         }
         val src = remember { MutableInteractionSource() }
         Surface(
@@ -686,6 +701,7 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = src,
         ) {
+GlassBox(src) {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.VpnKey, null, tint = cs.secondary)
                 Spacer(Modifier.width(14.dp))
@@ -696,7 +712,8 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
             }
-        }
+         }
+}
     }
 }
 
@@ -1177,6 +1194,7 @@ fun SettingsScreen(vm: MainVM) {
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = srcA,
         ) {
+GlassBox(srcA) {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Info, null, tint = cs.secondary)
                 Spacer(Modifier.width(14.dp))
@@ -1186,7 +1204,8 @@ fun SettingsScreen(vm: MainVM) {
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
             }
-        }
+         }
+}
     }
 }
 
