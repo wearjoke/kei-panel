@@ -4,4 +4,6 @@
     <color name="ic_launcher_bg_black">#000000</color>
     <color name="window_bg">#F4F6FB</color>
     <color name="splash_bg">#F4F6FB</color>
+    <color name="ic_you_bg">#D9E2FF</color>
+    <color name="ic_you_fg">#2F4FA8</color>
 </resources>

@@ -17,6 +17,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
@@ -30,7 +34,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -72,28 +81,31 @@ private fun HubRow(icon: ImageVector, title: String, sub: String, onClick: () ->
     }
 }
 
-/** Витрина: живой образец, закреплён над разделами. */
+/** Витрина: живой образец — среднее между главным экраном и панелью (кнопка запуска + плитки быстрых команд). */
 @Composable
 private fun Vitrine() {
     val cs = MaterialTheme.colorScheme
     val d = LocalDesign.current
-    Surface(Modifier.fillMaxWidth(), shape = cardShape(), color = cardColor(), contentColor = cs.onSurface,
-        shadowElevation = d.shadow.dp, border = cardBorder()) {
-        Column(Modifier.padding(d.pad.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PowerSettingsNew, null, tint = cs.onPrimary)
+    Column(verticalArrangement = Arrangement.spacedBy(d.gap.dp)) {
+        Surface(Modifier.fillMaxWidth().cardGlass(), shape = cardShape(), color = cardColor(), contentColor = cs.onSurface, border = cardBorder()) {
+            Row(Modifier.padding(d.pad.dp), verticalAlignment = Alignment.CenterVertically) {
+                val sz = (d.powerSize / 210f * 60f).dp
+                Box(Modifier.size(sz).border(3.dp, cs.outline, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PowerSettingsNew, null, Modifier.size(sz * 0.45f), tint = cs.onBackground)
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("Millenium Core", style = MaterialTheme.typography.titleMedium)
-                    Text(t("Образец оформления", "Style sample"), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("●", color = Color(0xFFF0D246)); Spacer(Modifier.width(6.dp))
+                        Text(t("Остановлен", "Stopped"), style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(t("Нажмите кнопку, чтобы запустить", "Tap the button to start"), color = cs.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BButton(t("Запустить", "Start"), {}, Modifier.weight(1f))
-                BButton(t("Стоп", "Stop"), {}, Modifier.weight(1f), tonal = true)
-            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile(Icons.Filled.RestartAlt, t("Перезапустить", "Restart"), Modifier.weight(1f)) {}
+            QuickTile(Icons.Filled.MonitorHeart, t("Статус", "Status"), Modifier.weight(1f)) {}
         }
     }
 }
@@ -105,8 +117,9 @@ fun CustomizeScreen(vm: MainVM) {
     val title = when (sec) {
         1 -> t("Цвет", "Color"); 2 -> t("Шрифты", "Fonts"); 3 -> t("Форма и плотность", "Shape & density")
         4 -> t("Главный экран", "Home screen"); 5 -> t("Движение", "Motion"); 6 -> t("Фон и система", "Background & system")
-        7 -> t("Язык и значок", "Language & icon"); else -> t("Кастомизация", "Customization")
+        7 -> t("Язык и значок", "Language & icon"); 9 -> t("Жидкое стекло", "Liquid glass"); else -> t("Кастомизация", "Customization")
     }
+    if (sec == 8) { IconPicker(vm, ctx); return }
     val scroll = rememberScrollState()
     LaunchedEffect(sec) { scroll.scrollTo(0) }
     Column(Modifier.fillMaxSize()) {
@@ -126,7 +139,8 @@ fun CustomizeScreen(vm: MainVM) {
                 4 -> HomeSec(ctx)
                 5 -> MotionSec(ctx)
                 6 -> BgSec(ctx)
-                7 -> LangSec(ctx)
+                7 -> LangSec(vm, ctx)
+                9 -> GlassSec(ctx)
                 else -> Hub(vm, ctx)
             }
         }
@@ -140,13 +154,15 @@ private fun both(c: Context, n: Design) { Look.design = n; n.save(c) }
 private fun Hub(vm: MainVM, ctx: Context) {
     val cs = MaterialTheme.colorScheme
     Group(t("Разделы", "Sections")) {
-        Surface(shape = cardShape(), color = cardColor(), border = cardBorder()) {
+        Surface(Modifier.cardGlass(), shape = cardShape(), color = cardColor(), border = cardBorder()) {
             Column {
                 HubRow(Icons.Filled.Palette, t("Цвет", "Color"), t("Тема, цвета из обоев, акцент, приглушённость", "Theme, wallpaper colors, accent, muting")) { vm.cust = 1 }
                 HorizontalDivider(Modifier.padding(start = 72.dp), color = cs.outline.copy(alpha = 0.25f))
                 HubRow(Icons.Filled.TextFields, t("Шрифты", "Fonts"), t("Гарнитура, размер, жирность", "Family, size, weight")) { vm.cust = 2 }
                 HorizontalDivider(Modifier.padding(start = 72.dp), color = cs.outline.copy(alpha = 0.25f))
-                HubRow(Icons.Filled.Layers, t("Форма и плотность", "Shape & density"), t("Скругление, отступы, контуры, тени", "Corners, spacing, outlines, shadows")) { vm.cust = 3 }
+                HubRow(Icons.Filled.Layers, t("Форма и плотность", "Shape & density"), t("Скругление, отступы, контуры", "Corners, spacing, outlines")) { vm.cust = 3 }
+                HorizontalDivider(Modifier.padding(start = 72.dp), color = cs.outline.copy(alpha = 0.25f))
+                HubRow(Icons.Filled.WaterDrop, t("Жидкое стекло", "Liquid glass"), t("Прозрачность, блики, кромка", "Transparency, shine, edge")) { vm.cust = 9 }
                 HorizontalDivider(Modifier.padding(start = 72.dp), color = cs.outline.copy(alpha = 0.25f))
                 HubRow(Icons.Filled.Home, t("Главный экран", "Home screen"), t("Кнопка запуска, блоки", "Power button, blocks")) { vm.cust = 4 }
                 HorizontalDivider(Modifier.padding(start = 72.dp), color = cs.outline.copy(alpha = 0.25f))
@@ -181,9 +197,6 @@ private fun ColorSec(ctx: Context) {
         GlassCard {
             ChipRow(listOf(t("Как в системе", "System"), t("Светлая", "Light"), t("Тёмная", "Dark")), Look.theme) {
                 Look.theme = it; Prefs.set(ctx, "theme", it.toString())
-            }
-            SwitchRow(t("Чёрный фон в тёмной теме (AMOLED)", "Pure black dark theme (AMOLED)"), Look.amoled) {
-                Look.amoled = it; Prefs.set(ctx, "amoled", if (it) "1" else "0")
             }
         }
     }
@@ -250,7 +263,6 @@ private fun ShapeSec(ctx: Context) {
         GlassCard {
             LabeledSlider(t("Скругление", "Corner radius"), d.radius, 8f..40f, " dp", onDone = done) { chg(Look.design.copy(radius = it)) }
             LabeledSlider(t("Непрозрачность", "Opacity"), d.cardAlpha * 100f, 50f..100f, " %", onDone = done) { chg(Look.design.copy(cardAlpha = it / 100f)) }
-            LabeledSlider(t("Тень", "Shadow"), d.shadow, 0f..12f, " dp", onDone = done) { chg(Look.design.copy(shadow = it)) }
         }
     }
     Group(t("Контуры", "Outlines")) {
@@ -300,6 +312,21 @@ private fun MotionSec(ctx: Context) {
 }
 
 @Composable
+private fun HuePicker(hue: Float, onPick: (Float) -> Unit, onDone: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        HUES.forEach { h ->
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(Color.hsl(h, 0.8f, 0.58f))
+                    .then(if (abs(hue - h) < 1f) Modifier.border(3.dp, cs.onBackground, CircleShape) else Modifier)
+                    .clickable { onPick(h); onDone() },
+            )
+        }
+    }
+    Slider(value = hue, onValueChange = onPick, onValueChangeFinished = onDone, valueRange = 0f..360f)
+}
+
+@Composable
 private fun BgSec(ctx: Context) {
     val d = Look.design
     val done = { Look.design.save(ctx) }
@@ -309,19 +336,30 @@ private fun BgSec(ctx: Context) {
                 ctx.contentResolver.openInputStream(u)?.use { i -> File(ctx.filesDir, "bg.jpg").outputStream().use { o -> i.copyTo(o) } }
             }
             Look.bgVersion++
-            both(ctx, Look.design.copy(bgMode = 5))
+            both(ctx, Look.design.copy(bgMode = 3))
         }
     }
-    val modes = listOf(t("Ровный", "Flat"), t("Виньетка", "Vignette"), t("Градиент", "Gradient"), t("Свечение", "Glow"), t("Зерно", "Grain"), t("Картинка", "Image"))
+    val modes = listOf(t("Ровный", "Flat"), t("Градиент", "Gradient"), t("Свечение", "Glow"), t("Картинка", "Image"))
     Group(t("Фон приложения", "App background")) {
         GlassCard {
             modes.forEachIndexed { i, m -> RadioRow(m, d.bgMode == i) { both(ctx, Look.design.copy(bgMode = i)) } }
-            if (d.bgMode == 1 || d.bgMode == 5) LabeledSlider(t("Затемнение", "Dimming"), d.bgDim * 100f, 0f..95f, " %", onDone = done) { chg(Look.design.copy(bgDim = it / 100f)) }
-            if (d.bgMode == 3) {
-                LabeledSlider(t("Сила свечения", "Glow strength"), d.glowA * 100f, 0f..100f, " %", onDone = done) { chg(Look.design.copy(glowA = it / 100f)) }
-                SwitchRow(t("Фиолетовый оттенок", "Purple tint"), d.glowPurple) { both(ctx, Look.design.copy(glowPurple = it)) }
+        }
+        if (d.bgMode == 0) GlassCard {
+            SwitchRow(t("Чёрный фон в тёмной теме (AMOLED)", "Pure black dark theme (AMOLED)"), Look.amoled) {
+                Look.amoled = it; Prefs.set(ctx, "amoled", if (it) "1" else "0")
             }
-            if (d.bgMode == 5) BButton(t("Выбрать картинку", "Pick image"), { picker.launch("image/*") }, Modifier.fillMaxWidth().padding(top = 8.dp), tonal = true)
+            Text(t("Ровный фон — как в Material You: цвет берётся из обоев или акцента.", "Flat background works like Material You: the color comes from the wallpaper or accent."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        } else Text(t("Чёрный фон (AMOLED) работает только с фоном «Ровный».", "Pure black (AMOLED) works only with the “Flat” background."),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp))
+        if (d.bgMode == 1 || d.bgMode == 2) GlassCard {
+            if (d.bgMode == 2) LabeledSlider(t("Сила свечения", "Glow strength"), d.glowA * 100f, 0f..100f, " %", onDone = done) { chg(Look.design.copy(glowA = it / 100f)) }
+            SwitchRow(t("Свой второй цвет фона", "Custom second background color"), d.bg2On) { both(ctx, Look.design.copy(bg2On = it)) }
+            if (d.bg2On) HuePicker(d.bg2Hue, { chg(Look.design.copy(bg2Hue = it)) }, done)
+        }
+        if (d.bgMode == 3) GlassCard {
+            LabeledSlider(t("Затемнение", "Dimming"), d.bgDim * 100f, 0f..95f, " %", onDone = done) { chg(Look.design.copy(bgDim = it / 100f)) }
+            BButton(t("Выбрать картинку", "Pick image"), { picker.launch("image/*") }, Modifier.fillMaxWidth().padding(top = 8.dp), tonal = true)
         }
     }
     Group(t("Системные панели", "System bars")) {
@@ -334,7 +372,62 @@ private fun BgSec(ctx: Context) {
 }
 
 @Composable
-private fun LangSec(ctx: Context) {
+private fun GlassSec(ctx: Context) {
+    val d = Look.design
+    val done = { Look.design.save(ctx) }
+    Group(t("Жидкое стекло", "Liquid glass")) {
+        GlassCard {
+            SwitchRow(t("Включить жидкое стекло", "Enable liquid glass"), d.glass) { both(ctx, Look.design.copy(glass = it)) }
+            if (d.glass) {
+                LabeledSlider(t("Прозрачность карточек", "Card transparency"), (1f - d.glassAlpha) * 100f, 40f..95f, " %", onDone = done) { chg(Look.design.copy(glassAlpha = 1f - it / 100f)) }
+                LabeledSlider(t("Подсветка кромки", "Edge highlight"), d.glassRim * 100f, 0f..100f, " %", onDone = done) { chg(Look.design.copy(glassRim = it / 100f)) }
+                LabeledSlider(t("Блик", "Shine"), d.glassShine * 100f, 0f..100f, " %", onDone = done) { chg(Look.design.copy(glassShine = it / 100f)) }
+                LabeledSlider(t("Оттенок акцентом", "Accent tint"), d.glassTint * 100f, 0f..100f, " %", onDone = done) { chg(Look.design.copy(glassTint = it / 100f)) }
+                SwitchRow(t("Цветные пятна на фоне", "Colored blobs in background"), d.glassBlobs) { both(ctx, Look.design.copy(glassBlobs = it)) }
+                SwitchRow(t("Нижняя панель — стекло", "Bottom bar as glass"), d.glassNav) { both(ctx, Look.design.copy(glassNav = it)) }
+            }
+        }
+        Text(t("Стекло рисуется поверх фона приложения: полупрозрачная заливка, блик и светлая кромка. Лучше всего видно на фонах «Свечение», «Градиент» и «Картинка» или с цветными пятнами.",
+            "Glass is drawn over the app background: translucent fill, shine and a light edge. It looks best on the Glow, Gradient and Image backgrounds or with colored blobs."),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp))
+    }
+}
+
+private class IconDef(val ru: String, val en: String)
+
+private val ICONS = listOf(
+    IconDef("Белый", "White"), IconDef("Чёрный", "Black"), IconDef("Без фона, тёмный", "No bg, dark"), IconDef("Без фона, светлый", "No bg, light"),
+    IconDef("Закат", "Sunset"), IconDef("Аметист", "Amethyst"), IconDef("Аврора", "Aurora"), IconDef("Google", "Google"), IconDef("Google '26", "Google '26"),
+)
+
+private fun iconName(i: Int) = ICONS[i.coerceIn(0, ICONS.size - 1)].let { t(it.ru, it.en) }
+
+@Composable
+private fun IconThumb(i: Int, size: Dp) {
+    val cs = MaterialTheme.colorScheme
+    val navy = Color(0xFF172535)
+    val shape = if (i < 2) CircleShape else RoundedCornerShape(size * 0.3f)
+    val fg: Color = when (i) { 0, 2 -> navy; 1, 3, 6 -> Color.White; 4 -> Color(0xFF1B1530); 5 -> Color(0xFFB58CFF); 7 -> Color(0xFF2F7BFF); else -> cs.primary }
+    val mod = Modifier.size(size).clip(shape)
+    val bgMod = when (i) {
+        0 -> mod.background(Color.White)
+        1 -> mod.background(Color.Black)
+        2 -> mod.background(Color(0xFFD9DEE8))
+        3 -> mod.background(Color(0xFF2A2F3A))
+        4 -> mod.background(Brush.linearGradient(listOf(Color(0xFF8FB4FF), Color(0xFFE08DE8), Color(0xFFFFA67A))))
+        5 -> mod.background(Brush.linearGradient(listOf(Color(0xFF3A2A55), Color(0xFF171021))))
+        6 -> mod.background(Brush.linearGradient(listOf(Color(0xFFFF6FA8), Color(0xFFFF9E8A))))
+        7 -> mod.background(Color.White)
+        else -> mod.background(cs.primaryContainer)
+    }
+    Box(bgMod.border(1.dp, cs.outline.copy(alpha = 0.3f), shape), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.logo_mark), null, Modifier.width(size * 0.62f), colorFilter = ColorFilter.tint(fg))
+    }
+}
+
+@Composable
+private fun LangSec(vm: MainVM, ctx: Context) {
+    val cs = MaterialTheme.colorScheme
     val codes = listOf("system", "ru", "en")
     Group(t("Язык", "Language")) {
         GlassCard {
@@ -343,20 +436,67 @@ private fun LangSec(ctx: Context) {
             }
         }
     }
-    val labels = listOf(t("Белый", "White"), t("Чёрный", "Black"), t("Без фона, тёмный", "No bg, dark"), t("Без фона, светлый", "No bg, light"))
-    Group(t("Значок приложения", "App icon")) {
-        GlassCard {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                labels.forEachIndexed { i, l ->
-                    IconChoice(i, Look.icon == i, l, Modifier.weight(1f)) {
-                        Look.icon = i; Prefs.set(ctx, "icon", i.toString())
-                        runCatching { IconSwitcher.apply(ctx, i) }
+    Group(t("Значок", "Icon")) {
+        Surface(Modifier.fillMaxWidth().cardGlass(), shape = cardShape(), color = cardColor(), contentColor = cs.onSurface, border = cardBorder()) {
+            Row(Modifier.fillMaxWidth().clickable { vm.cust = 8 }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Apps, null, tint = cs.onPrimaryContainer)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t("Иконка приложения", "App icon"), style = MaterialTheme.typography.titleMedium)
+                    Text(iconName(Look.icon), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                }
+                IconThumb(Look.icon, 44.dp)
+            }
+        }
+        Text(t("Значок на рабочем столе обновляется не сразу; закреплённый ярлык старого значка может пропасть — добавьте новый.",
+            "The home-screen icon may take a moment to update; a pinned shortcut of the old icon may disappear — add a new one."),
+            color = cs.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp))
+    }
+}
+
+/** Выбор значка: сетка с галочкой на выбранном и кнопка «Оставить такую». */
+@Composable
+private fun IconPicker(vm: MainVM, ctx: Context) {
+    val cs = MaterialTheme.colorScheme
+    var pick by remember { mutableIntStateOf(Look.icon) }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+            IconButton({ vm.cust = 7 }, Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("Назад", "Back")) }
+            IconThumb(pick, 56.dp)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ICONS.indices.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { i ->
+                        val sel = pick == i
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                                .background(if (sel) cs.surfaceContainerHigh else Color.Transparent)
+                                .clickable { pick = i }.padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box {
+                                IconThumb(i, 64.dp)
+                                if (sel) Box(
+                                    Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape).background(cs.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = cs.onPrimaryContainer) }
+                            }
+                            Text(iconName(i), Modifier.padding(top = 6.dp), fontSize = 13.sp, maxLines = 1, color = if (sel) cs.onSurface else cs.onSurfaceVariant)
+                        }
                     }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            Text(t("Значок на рабочем столе обновляется не сразу; закреплённый ярлык старого значка может пропасть — добавьте новый.",
-                "The home-screen icon may take a moment to update; a pinned shortcut of the old icon may disappear — add a new one."),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            if (pick == 8) Text(t("«Google '26» перекрашивается под обои телефона (Android 12+; на 13+ ещё и тематические значки).", "“Google '26” follows your wallpaper colors (Android 12+; themed icons on 13+)."),
+                color = cs.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
         }
+        BButton(t("Оставить такую", "Keep this one"), {
+            Look.icon = pick; Prefs.set(ctx, "icon", pick.toString())
+            runCatching { IconSwitcher.apply(ctx, pick) }
+            vm.cust = 7
+        }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding())
     }
 }

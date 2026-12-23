@@ -78,8 +78,8 @@ object Look {
 
 /** Смена значка приложения: у каждого варианта своя «точка входа» (activity-alias). */
 object IconSwitcher {
-    private val ALIASES = listOf("IconWhite", "IconBlack", "IconNoBgDark", "IconNoBgLight")
-    const val COUNT = 4
+    private val ALIASES = listOf("IconWhite", "IconBlack", "IconNoBgDark", "IconNoBgLight", "IconSunset", "IconAmethyst", "IconAurora", "IconGoogle", "IconGoogle26")
+    const val COUNT = 9
 
     fun apply(c: Context, index: Int) {
         val pm = c.packageManager

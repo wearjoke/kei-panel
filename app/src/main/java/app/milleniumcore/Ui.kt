@@ -159,7 +159,7 @@ fun CoreTheme(content: @Composable () -> Unit) {
     var base = if (Look.dynamic && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
     } else seedScheme(Look.hue, dark)
-    if (dark && Look.amoled) base = base.copy(
+    if (dark && Look.amoled && Look.design.bgMode == 0) base = base.copy(
         background = Color.Black, surface = Color.Black,
         surfaceContainer = Color(0xFF0E0E10), surfaceContainerHigh = Color(0xFF17171B),
     )
@@ -210,9 +210,9 @@ internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable Colum
     val cs = MaterialTheme.colorScheme
     val d = LocalDesign.current
     Surface(
-        modifier.fillMaxWidth(), shape = cardShape(),
+        modifier.fillMaxWidth().cardGlass(), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface,
-        shadowElevation = d.shadow.dp, border = cardBorder(),
+        border = cardBorder(),
     ) { Column(Modifier.padding(d.pad.dp), content = content) }
 }
 
@@ -392,13 +392,16 @@ private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifi
     }
     val grow by animateFloatAsState(if (held || dragging) 1.1f else 1f, spring(dampingRatio = 0.5f, stiffness = 380f), label = "grow")
     val pillColor = cs.primaryContainer
+    val dg = LocalDesign.current
+    val gl = dg.glass && dg.glassNav
 
     Surface(
-        modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding(),
+        modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding()
+            .then(if (gl) Modifier.sheen(RoundedCornerShape(34.dp), dg.glassShine) else Modifier),
         shape = RoundedCornerShape(34.dp),
-        color = cs.surfaceContainerHigh.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
-        shadowElevation = 12.dp,
+        color = if (gl) cs.surfaceContainerHigh.copy(alpha = 0.35f) else cs.surfaceContainerHigh.copy(alpha = 0.92f),
+        border = if (gl) glassBorder(dg) else BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
+        shadowElevation = if (gl) 0.dp else 12.dp,
     ) {
         Box(
             Modifier.padding(6.dp).fillMaxWidth()
@@ -662,7 +665,7 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
         if (hasExtra) {
             val srcX = remember { MutableInteractionSource() }
             Surface(
-                onClick = { vm.sub2 = true }, modifier = Modifier.fillMaxWidth().bounce(srcX, 0.96f), shape = cardShape(),
+                onClick = { vm.sub2 = true }, modifier = Modifier.fillMaxWidth().bounce(srcX, 0.96f).cardGlass(), shape = cardShape(),
                 color = cardColor(), contentColor = cs.onSurface,
                 border = cardBorder(), interactionSource = srcX,
             ) {
@@ -679,7 +682,7 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
         }
         val src = remember { MutableInteractionSource() }
         Surface(
-            onClick = { vm.sub = true }, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f), shape = cardShape(),
+            onClick = { vm.sub = true }, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f).cardGlass(), shape = cardShape(),
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = src,
         ) {
@@ -1125,32 +1128,11 @@ internal fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Un
 }
 
 @Composable
-internal fun IconChoice(i: Int, selected: Boolean, label: String, modifier: Modifier, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val round = i < 2
-    val bg = when (i) { 0 -> Color.White; 1 -> Color.Black; 2 -> Color(0xFFD9DEE8); else -> Color(0xFF2A2F3A) }
-    val fg = when (i) { 0, 2 -> LogoNavy; else -> Color.White }
-    val shape = if (round) CircleShape else RoundedCornerShape(14.dp)
-    val src = remember { MutableInteractionSource() }
-    Column(modifier.bounce(src, 0.9f).clickable(interactionSource = src, indication = null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(62.dp).clip(shape).background(bg)
-                .border(if (selected) 3.dp else 1.dp, if (selected) cs.primary else cs.outline.copy(alpha = 0.4f), shape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(painterResource(R.drawable.logo_mark), null, Modifier.width(40.dp), colorFilter = ColorFilter.tint(fg))
-        }
-        Text(label, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
-            color = if (selected) cs.primary else cs.onSurfaceVariant)
-    }
-}
-
-@Composable
 fun SettingsScreen(vm: MainVM) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     BackHandler(enabled = vm.about || vm.sub3 != 0) {
-        if (vm.about) vm.about = false else if (vm.sub3 == 2 && vm.cust != 0) vm.cust = 0 else vm.sub3 = 0
+        if (vm.about) vm.about = false else if (vm.sub3 == 2 && vm.cust != 0) vm.cust = (if (vm.cust == 8) 7 else 0) else vm.sub3 = 0
     }
     if (vm.about) return
     if (vm.sub3 == 2) { CustomizeScreen(vm); return }
@@ -1191,7 +1173,7 @@ fun SettingsScreen(vm: MainVM) {
         }
         val srcA = remember { MutableInteractionSource() }
         Surface(
-            onClick = { vm.about = true }, modifier = Modifier.fillMaxWidth().bounce(srcA, 0.96f), shape = cardShape(),
+            onClick = { vm.about = true }, modifier = Modifier.fillMaxWidth().bounce(srcA, 0.96f).cardGlass(), shape = cardShape(),
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = srcA,
         ) {

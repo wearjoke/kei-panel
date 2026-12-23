@@ -19,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -47,14 +49,18 @@ import java.util.Calendar
 data class Design(
     // форма и плотность
     val radius: Float = 30f, val outline: Boolean = true, val outlineW: Float = 1f, val outlineA: Float = 0.25f,
-    val cardAlpha: Float = 0.95f, val shadow: Float = 0f, val dens: Int = 1,
+    val cardAlpha: Float = 0.95f, val dens: Int = 1,
     val pill: Boolean = true, val btnOutline: Boolean = true, val tileH: Float = 72f,
     // цвет
-    val bgMix: Float = 0.6f, val muted: Float = 0f,
+    val bgMix: Float = 0f, val muted: Float = 0f,
     // шрифты
     val fontScale: Float = 1f, val fontFamily: Int = 0, val fontWeight: Int = 0,
-    // фон: 0 ровный, 1 виньетка, 2 градиент, 3 свечение, 4 зерно, 5 картинка
-    val bgMode: Int = 0, val bgDim: Float = 0.35f, val glowA: Float = 0.5f, val glowPurple: Boolean = false, val sysBars: Int = 0,
+    // фон: 0 ровный, 1 градиент, 2 свечение, 3 картинка
+    val bgMode: Int = 0, val bgDim: Float = 0.35f, val glowA: Float = 0.5f, val sysBars: Int = 0,
+    val bg2On: Boolean = false, val bg2Hue: Float = 300f,
+    // жидкое стекло
+    val glass: Boolean = false, val glassAlpha: Float = 0.22f, val glassRim: Float = 0.6f, val glassShine: Float = 0.5f,
+    val glassTint: Float = 0.25f, val glassBlobs: Boolean = true, val glassNav: Boolean = true,
     // движение
     val springy: Boolean = true, val springPower: Float = 1f, val haptic: Boolean = false,
     // главный экран
@@ -68,9 +74,11 @@ data class Design(
     fun save(c: Context) {
         fun p(k: String, v: Any) = Prefs.set(c, "d_$k", if (v is Boolean) (if (v) "1" else "0") else v.toString())
         p("radius", radius); p("outline", outline); p("outlineW", outlineW); p("outlineA", outlineA); p("cardAlpha", cardAlpha)
-        p("shadow", shadow); p("dens", dens); p("pill", pill); p("btnOutline", btnOutline); p("tileH", tileH)
-        p("bgMix", bgMix); p("muted", muted); p("fontScale", fontScale); p("fontFamily", fontFamily); p("fontWeight", fontWeight)
-        p("bgMode", bgMode); p("bgDim", bgDim); p("glowA", glowA); p("glowPurple", glowPurple); p("sysBars", sysBars)
+        p("dens", dens); p("pill", pill); p("btnOutline", btnOutline); p("tileH", tileH)
+        p("neutral", bgMix); p("muted", muted); p("fontScale", fontScale); p("fontFamily", fontFamily); p("fontWeight", fontWeight)
+        p("bgKind", bgMode); p("bgDim", bgDim); p("glowA", glowA); p("sysBars", sysBars); p("bg2On", bg2On); p("bg2Hue", bg2Hue)
+        p("glass", glass); p("glassAlpha", glassAlpha); p("glassRim", glassRim); p("glassShine", glassShine)
+        p("glassTint", glassTint); p("glassBlobs", glassBlobs); p("glassNav", glassNav)
         p("springy", springy); p("springPower", springPower); p("haptic", haptic)
         p("showPing", showPing); p("showSummary", showSummary); p("showBotPill", showBotPill); p("powerSize", powerSize)
         p("showVitrine", showVitrine)
@@ -84,12 +92,15 @@ data class Design(
             fun b(k: String, def: Boolean) = Prefs.get(c, "d_$k", if (def) "1" else "0") == "1"
             return Design(
                 radius = f("radius", d.radius), outline = b("outline", d.outline), outlineW = f("outlineW", d.outlineW),
-                outlineA = f("outlineA", d.outlineA), cardAlpha = f("cardAlpha", d.cardAlpha), shadow = f("shadow", d.shadow),
+                outlineA = f("outlineA", d.outlineA), cardAlpha = f("cardAlpha", d.cardAlpha),
                 dens = i("dens", d.dens), pill = b("pill", d.pill), btnOutline = b("btnOutline", d.btnOutline), tileH = f("tileH", d.tileH),
-                bgMix = f("bgMix", d.bgMix), muted = f("muted", d.muted), fontScale = f("fontScale", d.fontScale),
+                bgMix = f("neutral", d.bgMix), muted = f("muted", d.muted), fontScale = f("fontScale", d.fontScale),
                 fontFamily = i("fontFamily", d.fontFamily), fontWeight = i("fontWeight", d.fontWeight),
-                bgMode = i("bgMode", d.bgMode), bgDim = f("bgDim", d.bgDim), glowA = f("glowA", d.glowA),
-                glowPurple = b("glowPurple", d.glowPurple), sysBars = i("sysBars", d.sysBars),
+                bgMode = i("bgKind", d.bgMode), bgDim = f("bgDim", d.bgDim), glowA = f("glowA", d.glowA), sysBars = i("sysBars", d.sysBars),
+                bg2On = b("bg2On", d.bg2On), bg2Hue = f("bg2Hue", d.bg2Hue),
+                glass = b("glass", d.glass), glassAlpha = f("glassAlpha", d.glassAlpha), glassRim = f("glassRim", d.glassRim),
+                glassShine = f("glassShine", d.glassShine), glassTint = f("glassTint", d.glassTint),
+                glassBlobs = b("glassBlobs", d.glassBlobs), glassNav = b("glassNav", d.glassNav),
                 springy = b("springy", d.springy), springPower = f("springPower", d.springPower), haptic = b("haptic", d.haptic),
                 showPing = b("showPing", d.showPing), showSummary = b("showSummary", d.showSummary),
                 showBotPill = b("showBotPill", d.showBotPill), powerSize = f("powerSize", d.powerSize),
@@ -106,12 +117,39 @@ val LocalBase = compositionLocalOf<ColorScheme?> { null }
 fun cardShape() = RoundedCornerShape(LocalDesign.current.radius.dp)
 
 @Composable
-fun cardColor(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = LocalDesign.current.cardAlpha)
+fun cardColor(): Color {
+    val d = LocalDesign.current
+    val cs = MaterialTheme.colorScheme
+    return if (d.glass) lerp(cs.surfaceContainer, cs.primary, d.glassTint * 0.5f).copy(alpha = d.glassAlpha)
+    else cs.surfaceContainer.copy(alpha = d.cardAlpha)
+}
 
 @Composable
 fun cardBorder(): BorderStroke? {
     val d = LocalDesign.current
+    if (d.glass) return glassBorder(d)
     return if (!d.outline) null else BorderStroke(d.outlineW.dp, MaterialTheme.colorScheme.outline.copy(alpha = d.outlineA))
+}
+
+/** Жидкое стекло: светлая кромка, ярче по диагонали. */
+fun glassBorder(d: Design): BorderStroke = BorderStroke(
+    1.2.dp,
+    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.7f * d.glassRim), Color.White.copy(alpha = 0.06f * d.glassRim), Color.White.copy(alpha = 0.4f * d.glassRim))),
+)
+
+/** Блик жидкого стекла: мягкий светлый градиент под полупрозрачной заливкой. */
+fun Modifier.sheen(shape: androidx.compose.ui.graphics.Shape, k: Float): Modifier =
+    this.clip(shape).drawBehind {
+        drawRect(Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.24f * k), Color.White.copy(alpha = 0.03f * k), Color.White.copy(alpha = 0.12f * k)),
+            start = Offset.Zero, end = Offset(size.width, size.height),
+        ))
+    }
+
+@Composable
+fun Modifier.cardGlass(): Modifier {
+    val d = LocalDesign.current
+    return if (d.glass) this.sheen(cardShape(), d.glassShine) else this
 }
 
 /** Цвета приложения: базовая схема (из обоев или со своим акцентом) с более нейтральным плоским фоном. */
@@ -151,29 +189,20 @@ fun appTypography(d: Design): Typography {
     )
 }
 
-/** Фон приложения: ровный, виньетка, градиент, свечение, зерно или своя картинка. */
+/** Фон приложения: ровный, градиент, свечение или своя картинка; для жидкого стекла поверх — цветные пятна. */
 @Composable
 fun AppBackground(d: Design, cs: ColorScheme) {
     val dark = cs.background.luminance() < 0.5f
+    val c1 = cs.primary
+    val c2 = if (d.bg2On) Color.hsl(d.bg2Hue, 0.75f, if (dark) 0.5f else 0.62f) else cs.secondary
     when (d.bgMode) {
-        1 -> Canvas(Modifier.fillMaxSize()) {
-            val shade = (if (dark) Color.Black else Color(0xFF3A3A48)).copy(alpha = (d.bgDim * 1.2f).coerceIn(0f, 0.9f))
-            drawRect(Brush.radialGradient(listOf(Color.Transparent, shade), center = center, radius = size.maxDimension * 0.75f))
-        }
-        2 -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.primary.copy(alpha = 0.22f), Color.Transparent, cs.secondary.copy(alpha = 0.12f)))))
-        3 -> Canvas(Modifier.fillMaxSize()) {
-            val base = if (d.glowPurple) (if (dark) Color(0xFF6A3BD0) else Color(0xFF9B7BFF)) else cs.primary
+        1 -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c1.copy(alpha = 0.32f), Color.Transparent, c2.copy(alpha = 0.24f)))))
+        2 -> Canvas(Modifier.fillMaxSize()) {
             val a = ((if (dark) 0.55f else 0.30f) * d.glowA * 2f).coerceIn(0f, 0.9f)
-            drawRect(Brush.radialGradient(listOf(base.copy(alpha = a), Color.Transparent), center = Offset(size.width / 2f, 0f), radius = size.width * 1.1f))
+            drawRect(Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent), center = Offset(size.width / 2f, 0f), radius = size.width * 1.1f))
+            if (d.bg2On) drawRect(Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent), center = Offset(size.width / 2f, size.height), radius = size.width * 1.1f))
         }
-        4 -> {
-            val pts = remember { val r = kotlin.random.Random(5); List(3000) { Offset(r.nextFloat(), r.nextFloat()) } }
-            Canvas(Modifier.fillMaxSize()) {
-                val c = (if (dark) Color.White else Color.Black).copy(alpha = 0.07f)
-                drawPoints(pts.map { Offset(it.x * size.width, it.y * size.height) }, PointMode.Points, c, strokeWidth = 2f)
-            }
-        }
-        5 -> {
+        3 -> {
             val ctx = LocalContext.current
             LaunchedEffect(Look.bgVersion) { Look.bgImage = withContext(Dispatchers.IO) { Look.loadBg(ctx) } }
             val img = Look.bgImage
@@ -184,6 +213,12 @@ fun AppBackground(d: Design, cs: ColorScheme) {
         }
         else -> {}
     }
+    if (d.glass && d.glassBlobs) Canvas(Modifier.fillMaxSize()) {
+        val a = if (dark) 0.42f else 0.30f
+        drawRect(Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.15f, size.height * 0.18f), radius = size.width * 0.8f))
+        drawRect(Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.5f), radius = size.width * 0.8f))
+        drawRect(Brush.radialGradient(listOf(cs.tertiary.copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.3f, size.height * 0.92f), radius = size.width * 0.8f))
+    }
 }
 
 /** Карточка-переход в подраздел настроек. */
@@ -192,7 +227,7 @@ fun NavCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) 
     val cs = MaterialTheme.colorScheme
     val src = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f), shape = cardShape(),
+        onClick = onClick, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f).cardGlass(), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface, border = cardBorder(), interactionSource = src,
     ) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
