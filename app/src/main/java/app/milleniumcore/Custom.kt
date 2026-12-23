@@ -421,7 +421,7 @@ private fun IconThumb(i: Int, size: Dp) {
         6 -> mod.background(Brush.linearGradient(listOf(Color(0xFFFF6FA8), Color(0xFFFF9E8A))))
         7 -> mod.background(Color.White)
         9 -> mod.background(Color(0xFF3A2029)).drawBehind {
-            val w = size.width; val h = size.height
+            val w = this.size.width; val h = this.size.height
             fun poly(col: Color, vararg p: Float) {
                 val path = androidx.compose.ui.graphics.Path()
                 path.moveTo(p[0] * w, p[1] * h)
