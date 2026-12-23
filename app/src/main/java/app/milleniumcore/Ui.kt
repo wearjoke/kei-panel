@@ -1206,7 +1206,7 @@ private fun UpdateButton(label: String, progress: Float?, enabled: Boolean, onCl
         contentAlignment = Alignment.Center,
     ) {
         if (progress != null) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).background(cs.primary))
-        Text(label, color = if (enabled) cs.onPrimary else cs.onSurface.copy(alpha = 0.38f), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(label, color = if (enabled) Color.White else cs.onSurface.copy(alpha = 0.38f), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
     }
 }
 
