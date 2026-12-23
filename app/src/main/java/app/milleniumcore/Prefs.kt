@@ -70,6 +70,12 @@ object Look {
         hue = Prefs.get(c, "hue", "215").toFloatOrNull() ?: 215f
         amoled = Prefs.get(c, "amoled", "0") == "1"
         icon = Prefs.get(c, "icon", "0").toIntOrNull() ?: 0
+        if (Prefs.get(c, "icon_mig", "0") != "1") {
+            // «Google '26» вырезан: старый 8 → Material You (7), osu! из 9 → 8
+            icon = when (icon) { 8 -> 7; 9 -> 8; else -> icon }
+            Prefs.set(c, "icon", icon.toString()); Prefs.set(c, "icon_mig", "1")
+            runCatching { IconSwitcher.apply(c, icon) }
+        }
         design = Design.load(c)
         Eggs.load(c)
         Lang.load(c)
@@ -78,7 +84,7 @@ object Look {
 
 /** Смена значка приложения: у каждого варианта своя «точка входа» (activity-alias). */
 object IconSwitcher {
-    private val ALIASES = listOf("IconWhite", "IconBlack", "IconNoBgDark", "IconNoBgLight", "IconSunset", "IconAmethyst", "IconAurora", "IconGoogle", "IconGoogle26", "IconOsu")
+    private val ALIASES = listOf("IconWhite", "IconBlack", "IconNoBgDark", "IconNoBgLight", "IconSunset", "IconAmethyst", "IconAurora", "IconGoogle", "IconOsu", "IconGoogle26")
     const val COUNT = 10
 
     fun apply(c: Context, index: Int) {

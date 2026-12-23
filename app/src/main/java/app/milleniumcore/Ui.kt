@@ -210,10 +210,10 @@ internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable Colum
     val cs = MaterialTheme.colorScheme
     val d = LocalDesign.current
     Surface(
-        modifier.fillMaxWidth().cardGlass(), shape = cardShape(),
+        modifier.fillMaxWidth(), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface,
         border = cardBorder(),
-    ) { GlassBox { Column(Modifier.padding(d.pad.dp), content = content) } }
+    ) { Column(Modifier.padding(d.pad.dp), content = content) }
 }
 
 @Composable
@@ -234,17 +234,6 @@ internal fun BButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
     val m = modifier.bounce(src).heightIn(min = 48.dp)
     val shape = if (d.pill) RoundedCornerShape(50) else RoundedCornerShape((d.radius * 0.7f).dp)
     val border = if (d.btnOutline) BorderStroke(d.outlineW.dp, cs.outline.copy(alpha = maxOf(d.outlineA, 0.35f))) else null
-    if (d.glass) {
-        Box(
-            m.clip(shape).clickable(interactionSource = src, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            GlassBackdrop(Modifier.matchParentSize(), src, 100.dp)
-            if (!tonal || container != null) Box(Modifier.matchParentSize().background((container ?: cs.primary).copy(alpha = 0.30f)))
-            Text(text, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = cs.onSurface.copy(alpha = if (enabled) 1f else 0.4f), fontWeight = FontWeight.Medium)
-        }
-        return
-    }
     if (tonal) FilledTonalButton(onClick, m, enabled, shape = shape, border = border, interactionSource = src) { Text(text) }
     else Button(onClick, m, enabled, shape = shape, border = border, interactionSource = src,
         colors = if (container != null) ButtonDefaults.buttonColors(containerColor = container) else ButtonDefaults.buttonColors()) { Text(text) }
@@ -403,18 +392,16 @@ private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifi
     }
     val grow by animateFloatAsState(if (held || dragging) 1.1f else 1f, spring(dampingRatio = 0.5f, stiffness = 380f), label = "grow")
     val pillColor = cs.primaryContainer
-    val dg = LocalDesign.current
-    val gl = dg.glass && dg.glassNav
 
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding()
             ,
         shape = RoundedCornerShape(34.dp),
-        color = if (gl) Color.Transparent else cs.surfaceContainerHigh.copy(alpha = 0.92f),
-        border = if (gl) null else BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
-        shadowElevation = if (gl) 0.dp else 12.dp,
+        color = cs.surfaceContainerHigh.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
+        shadowElevation = 12.dp,
     ) {
-GlassBox(null, 34.dp, gl) {
+run {
         Box(
             Modifier.padding(6.dp).fillMaxWidth()
                 .onSizeChanged { widthPx = it.width.toFloat() }
@@ -678,11 +665,11 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
         if (hasExtra) {
             val srcX = remember { MutableInteractionSource() }
             Surface(
-                onClick = { vm.sub2 = true }, modifier = Modifier.fillMaxWidth().bounce(srcX, 0.96f).cardGlass(), shape = cardShape(),
+                onClick = { vm.sub2 = true }, modifier = Modifier.fillMaxWidth().bounce(srcX, 0.96f), shape = cardShape(),
                 color = cardColor(), contentColor = cs.onSurface,
                 border = cardBorder(), interactionSource = srcX,
             ) {
-GlassBox(srcX) {
+run {
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Terminal, null, tint = cs.secondary)
                     Spacer(Modifier.width(14.dp))
@@ -697,11 +684,11 @@ GlassBox(srcX) {
         }
         val src = remember { MutableInteractionSource() }
         Surface(
-            onClick = { vm.sub = true }, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f).cardGlass(), shape = cardShape(),
+            onClick = { vm.sub = true }, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f), shape = cardShape(),
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = src,
         ) {
-GlassBox(src) {
+run {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.VpnKey, null, tint = cs.secondary)
                 Spacer(Modifier.width(14.dp))
@@ -1190,11 +1177,11 @@ fun SettingsScreen(vm: MainVM) {
         }
         val srcA = remember { MutableInteractionSource() }
         Surface(
-            onClick = { vm.about = true }, modifier = Modifier.fillMaxWidth().bounce(srcA, 0.96f).cardGlass(), shape = cardShape(),
+            onClick = { vm.about = true }, modifier = Modifier.fillMaxWidth().bounce(srcA, 0.96f), shape = cardShape(),
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = srcA,
         ) {
-GlassBox(srcA) {
+run {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Info, null, tint = cs.secondary)
                 Spacer(Modifier.width(14.dp))

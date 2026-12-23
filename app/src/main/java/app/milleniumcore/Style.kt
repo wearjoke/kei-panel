@@ -63,9 +63,6 @@ data class Design(
     val bgMode: Int = 0, val bgDim: Float = 0.35f, val glowA: Float = 0.5f, val sysBars: Int = 0,
     val bg2On: Boolean = false, val bg2Hue: Float = 300f,
     // жидкое стекло
-    val glass: Boolean = false, val glassAlpha: Float = 0.18f, val glassRim: Float = 0.6f, val glassShine: Float = 0.5f,
-    val glassTint: Float = 0.25f, val glassBlobs: Boolean = true, val glassNav: Boolean = true,
-    val glassBlur: Float = 16f, val glassRefract: Float = 0.5f, val glassScrim: Float = 0.25f, val glassLive: Boolean = true,
     // движение
     val springy: Boolean = true, val springPower: Float = 1f, val haptic: Boolean = false,
     // главный экран
@@ -82,9 +79,6 @@ data class Design(
         p("dens", dens); p("pill", pill); p("btnOutline", btnOutline); p("tileH", tileH)
         p("neutral", bgMix); p("muted", muted); p("fontScale", fontScale); p("fontFamily", fontFamily); p("fontWeight", fontWeight)
         p("bgKind", bgMode); p("bgDim", bgDim); p("glowA", glowA); p("sysBars", sysBars); p("bg2On", bg2On); p("bg2Hue", bg2Hue)
-        p("glass", glass); p("glassAlpha2", glassAlpha); p("glassRim", glassRim); p("glassShine", glassShine)
-        p("glassTint", glassTint); p("glassBlobs", glassBlobs); p("glassNav", glassNav)
-        p("glassBlur", glassBlur); p("glassRefract", glassRefract); p("glassScrim", glassScrim); p("glassLive", glassLive)
         p("springy", springy); p("springPower", springPower); p("haptic", haptic)
         p("showPing", showPing); p("showSummary", showSummary); p("showBotPill", showBotPill); p("powerSize", powerSize)
         p("showVitrine", showVitrine)
@@ -104,11 +98,6 @@ data class Design(
                 fontFamily = i("fontFamily", d.fontFamily), fontWeight = i("fontWeight", d.fontWeight),
                 bgMode = i("bgKind", d.bgMode), bgDim = f("bgDim", d.bgDim), glowA = f("glowA", d.glowA), sysBars = i("sysBars", d.sysBars),
                 bg2On = b("bg2On", d.bg2On), bg2Hue = f("bg2Hue", d.bg2Hue),
-                glass = b("glass", d.glass), glassAlpha = f("glassAlpha2", d.glassAlpha), glassRim = f("glassRim", d.glassRim),
-                glassShine = f("glassShine", d.glassShine), glassTint = f("glassTint", d.glassTint),
-                glassBlobs = b("glassBlobs", d.glassBlobs), glassNav = b("glassNav", d.glassNav),
-                glassBlur = f("glassBlur", d.glassBlur), glassRefract = f("glassRefract", d.glassRefract),
-                glassScrim = f("glassScrim", d.glassScrim), glassLive = b("glassLive", d.glassLive),
                 springy = b("springy", d.springy), springPower = f("springPower", d.springPower), haptic = b("haptic", d.haptic),
                 showPing = b("showPing", d.showPing), showSummary = b("showSummary", d.showSummary),
                 showBotPill = b("showBotPill", d.showBotPill), powerSize = f("powerSize", d.powerSize),
@@ -127,34 +116,14 @@ fun cardShape() = RoundedCornerShape(LocalDesign.current.radius.dp)
 @Composable
 fun cardColor(): Color {
     val d = LocalDesign.current
-    return if (d.glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = d.cardAlpha)
+    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = d.cardAlpha)
 }
 
 @Composable
 fun cardBorder(): BorderStroke? {
     val d = LocalDesign.current
-    if (d.glass) return null
     return if (!d.outline) null else BorderStroke(d.outlineW.dp, MaterialTheme.colorScheme.outline.copy(alpha = d.outlineA))
 }
-
-/** Жидкое стекло: светлая кромка, ярче по диагонали. */
-fun glassBorder(d: Design): BorderStroke = BorderStroke(
-    1.2.dp,
-    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.7f * d.glassRim), Color.White.copy(alpha = 0.06f * d.glassRim), Color.White.copy(alpha = 0.4f * d.glassRim))),
-)
-
-/** Блик жидкого стекла: мягкий светлый градиент под полупрозрачной заливкой. */
-fun Modifier.sheen(shape: androidx.compose.ui.graphics.Shape, k: Float): Modifier =
-    this.clip(shape).drawBehind {
-        drawRect(Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.24f * k), Color.White.copy(alpha = 0.03f * k), Color.White.copy(alpha = 0.12f * k)),
-            start = Offset.Zero, end = Offset(size.width, size.height),
-        ))
-    }
-
-/** Раньше рисовал блик; теперь стекло собирается слоями в GlassBox, а это — заглушка для совместимости. */
-@Composable
-fun Modifier.cardGlass(): Modifier = this
 
 /** Цвета приложения: базовая схема (из обоев или со своим акцентом) с более нейтральным плоским фоном. */
 fun styledScheme(base: ColorScheme, dark: Boolean, mix: Float): ColorScheme {
@@ -222,12 +191,6 @@ fun DrawScope.drawAppBg(d: Design, cs: ColorScheme, img: ImageBitmap?, area: Siz
         }
         else -> {}
     }
-    if (d.glass && d.glassBlobs) {
-        val a = if (dark) 0.42f else 0.30f
-        drawRect(Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent), center = Offset(w * 0.15f, h * 0.18f), radius = w * 0.8f), Offset.Zero, area)
-        drawRect(Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent), center = Offset(w * 0.92f, h * 0.5f), radius = w * 0.8f), Offset.Zero, area)
-        drawRect(Brush.radialGradient(listOf(cs.tertiary.copy(alpha = a), Color.Transparent), center = Offset(w * 0.3f, h * 0.92f), radius = w * 0.8f), Offset.Zero, area)
-    }
 }
 
 /** Фон приложения на весь экран. */
@@ -244,10 +207,10 @@ fun NavCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) 
     val cs = MaterialTheme.colorScheme
     val src = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f).cardGlass(), shape = cardShape(),
+        onClick = onClick, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface, border = cardBorder(), interactionSource = src,
     ) {
-GlassBox(src) {
+run {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = cs.secondary)
             Spacer(Modifier.width(14.dp))
