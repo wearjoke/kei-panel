@@ -34,6 +34,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -397,7 +399,7 @@ private class IconDef(val ru: String, val en: String)
 
 private val ICONS = listOf(
     IconDef("Белый", "White"), IconDef("Чёрный", "Black"), IconDef("Без фона, тёмный", "No bg, dark"), IconDef("Без фона, светлый", "No bg, light"),
-    IconDef("Закат", "Sunset"), IconDef("Аметист", "Amethyst"), IconDef("Аврора", "Aurora"), IconDef("Google", "Google"), IconDef("Google '26", "Google '26"),
+    IconDef("Закат", "Sunset"), IconDef("Аметист", "Amethyst"), IconDef("Аврора", "Aurora"), IconDef("Google", "Google"), IconDef("Google '26", "Google '26"), IconDef("osu!", "osu!"),
 )
 
 private fun iconName(i: Int) = ICONS[i.coerceIn(0, ICONS.size - 1)].let { t(it.ru, it.en) }
@@ -407,7 +409,7 @@ private fun IconThumb(i: Int, size: Dp) {
     val cs = MaterialTheme.colorScheme
     val navy = Color(0xFF172535)
     val shape = if (i < 2) CircleShape else RoundedCornerShape(size * 0.3f)
-    val fg: Color = when (i) { 0, 2 -> navy; 1, 3, 6 -> Color.White; 4 -> Color(0xFF1B1530); 5 -> Color(0xFFB58CFF); 7 -> Color(0xFF2F7BFF); else -> cs.primary }
+    val fg: Color = when (i) { 0, 2 -> navy; 1, 3, 6 -> Color.White; 4 -> Color(0xFF1B1530); 5 -> Color(0xFFB58CFF); 7 -> Color(0xFF2F7BFF); 9 -> Color(0xFFFF5FA2); else -> cs.primary }
     val mod = Modifier.size(size).clip(shape)
     val bgMod = when (i) {
         0 -> mod.background(Color.White)
@@ -418,6 +420,21 @@ private fun IconThumb(i: Int, size: Dp) {
         5 -> mod.background(Brush.linearGradient(listOf(Color(0xFF3A2A55), Color(0xFF171021))))
         6 -> mod.background(Brush.linearGradient(listOf(Color(0xFFFF6FA8), Color(0xFFFF9E8A))))
         7 -> mod.background(Color.White)
+        9 -> mod.background(Color(0xFF3A2029)).drawBehind {
+            val w = size.width; val h = size.height
+            fun poly(col: Color, vararg p: Float) {
+                val path = androidx.compose.ui.graphics.Path()
+                path.moveTo(p[0] * w, p[1] * h)
+                var k = 2
+                while (k < p.size) { path.lineTo(p[k] * w, p[k + 1] * h); k += 2 }
+                path.close()
+                drawPath(path, col)
+            }
+            poly(Color(0xFF4C2B38), 0f, 0f, 0.65f, 0f, 0.28f, 0.56f, 0f, 0.37f)
+            poly(Color(0xFF2B161F), 1f, 0f, 1f, 0.65f, 0.46f, 1f, 0.37f, 0.56f)
+            poly(Color(0xFF5A3445), 0f, 1f, 0f, 0.56f, 0.32f, 0.7f, 0.46f, 1f)
+            drawRect(Color.White.copy(alpha = 0.35f), Offset(w * 0.39f, h * 0.15f), androidx.compose.ui.geometry.Size(w * 0.22f, h * 0.045f))
+        }
         else -> mod.background(cs.primaryContainer)
     }
     Box(bgMod.border(1.dp, cs.outline.copy(alpha = 0.3f), shape), contentAlignment = Alignment.Center) {

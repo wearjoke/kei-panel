@@ -151,6 +151,20 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".IconOsu"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_osu"
+            android:roundIcon="@mipmap/ic_launcher_osu"
+            android:label="Millenium Core">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Бот работает в отдельном процессе: остановка = чистое завершение процесса -->
         <service
             android:name=".BotService"
