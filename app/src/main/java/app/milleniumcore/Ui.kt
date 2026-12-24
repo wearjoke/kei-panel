@@ -331,7 +331,7 @@ fun AppScreen(vm: MainVM) {
             ) {
                 Box {
                     // мягкое затухание контента под плавающей панелью
-                    Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
+                    if (LocalDesign.current.bgMode == 0) Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, cs.background.copy(alpha = 0.92f)))))
                     val tabs = if (LocalDesign.current.termPanel) listOf(0, 1, 3) else listOf(0, 1, 2, 3)
                     FloatingNav(tabs.indexOf(vm.tab).coerceAtLeast(0), tabs, { vm.tab = tabs[it] }, Modifier.align(Alignment.BottomCenter))
@@ -403,7 +403,7 @@ private fun FloatingNav(selected: Int, tabs: List<Int>, onSelect: (Int) -> Unit,
         shape = RoundedCornerShape(34.dp),
         color = cs.surfaceContainerHigh.copy(alpha = LocalDesign.current.navAlpha),
         border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
-        shadowElevation = 12.dp,
+        shadowElevation = 0.dp,
     ) {
 run {
         Box(
