@@ -62,7 +62,7 @@ data class Design(
     // шрифты
     val fontScale: Float = 1f, val fontFamily: Int = 0, val fontWeight: Int = 0,
     // фон: 0 ровный, 1 градиент, 2 свечение, 3 картинка
-    val bgMode: Int = 0, val bgDim: Float = 0.35f, val glowA: Float = 0.5f, val sysBars: Int = 0,
+    val bgMode: Int = 4, val bgDim: Float = 0.35f, val glowA: Float = 0.5f, val sysBars: Int = 0,
     val bg2On: Boolean = false, val bg2Hue: Float = 300f,
     // жидкое стекло
     // движение
@@ -175,6 +175,17 @@ fun DrawScope.drawAppBg(d: Design, cs: ColorScheme, img: ImageBitmap?, area: Siz
     val c1 = cs.primary
     val c2 = if (d.bg2On) Color.hsl(d.bg2Hue, 0.75f, if (dark) 0.5f else 0.62f) else cs.secondary
     when (d.bgMode) {
+        4 -> {   // «По умолчанию»: как на экране «О приложении»
+            if (dark) {
+                drawRect(Color.Black, Offset.Zero, area)
+                drawRect(Brush.radialGradient(listOf(Color(0xFF5A6078).copy(alpha = 0.75f), Color.Transparent), center = Offset(w / 2f, 0f), radius = w * 1.05f), Offset.Zero, area)
+            } else {
+                drawRect(Color(0xFFF3F1FA), Offset.Zero, area)
+                drawRect(Brush.radialGradient(listOf(Color(0xFFC9C6F7).copy(alpha = 0.95f), Color.Transparent), center = Offset(w * 0.1f, h * 0.18f), radius = w * 0.95f), Offset.Zero, area)
+                drawRect(Brush.radialGradient(listOf(Color(0xFFFAC4DB).copy(alpha = 0.95f), Color.Transparent), center = Offset(w * 0.95f, h * 0.1f), radius = w * 0.9f), Offset.Zero, area)
+                drawRect(Brush.radialGradient(listOf(Color(0xFFC3DCF7).copy(alpha = 0.9f), Color.Transparent), center = Offset(w * 0.85f, h * 0.5f), radius = w * 0.9f), Offset.Zero, area)
+            }
+        }
         1 -> drawRect(Brush.verticalGradient(listOf(c1.copy(alpha = 0.34f), c2.copy(alpha = 0.28f)), startY = 0f, endY = h), Offset.Zero, area)
         2 -> {
             val a = ((if (dark) 0.55f else 0.30f) * d.glowA * 2f).coerceIn(0f, 0.9f)

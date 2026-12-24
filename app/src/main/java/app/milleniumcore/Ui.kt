@@ -409,13 +409,13 @@ run {
         Box(
             Modifier.padding(6.dp).fillMaxWidth()
                 .onSizeChanged { widthPx = it.width.toFloat() }
-                .pointerInput(Unit) {
+                .pointerInput(tabs) {
                     detectTapGestures(
                         onPress = { held = true; tryAwaitRelease(); held = false },
                         onTap = { o -> onSelect(((o.x / widthPx) * n).toInt().coerceIn(0, n - 1)) },
                     )
                 }
-                .pointerInput(Unit) {
+                .pointerInput(tabs) {
                     detectHorizontalDragGestures(
                         onDragStart = { o ->
                             dragging = true

@@ -345,10 +345,12 @@ private fun BgSec(ctx: Context) {
             both(ctx, Look.design.copy(bgMode = 3))
         }
     }
-    val modes = listOf(t("Ровный", "Flat"), t("Градиент", "Gradient"), t("Свечение", "Glow"), t("Картинка", "Image"))
+    val modes = listOf(4 to t("По умолчанию", "Default"), 0 to t("Ровный", "Flat"), 1 to t("Градиент", "Gradient"), 2 to t("Свечение", "Glow"), 3 to t("Картинка", "Image"))
     Group(t("Фон приложения", "App background")) {
         GlassCard {
-            modes.forEachIndexed { i, m -> RadioRow(m, d.bgMode == i) { both(ctx, Look.design.copy(bgMode = i)) } }
+            modes.forEach { (i, m) -> RadioRow(m, d.bgMode == i) { both(ctx, Look.design.copy(bgMode = i)) } }
+            if (d.bgMode == 4) Text(t("Как на экране «О приложении». Сам экран «О приложении» от выбора фона не зависит.", "Same as the About screen. The About screen itself does not depend on this choice."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
         if (d.bgMode == 0) GlassCard {
             SwitchRow(t("Чёрный фон в тёмной теме (AMOLED)", "Pure black dark theme (AMOLED)"), Look.amoled) {
