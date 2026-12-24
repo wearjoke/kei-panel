@@ -38,6 +38,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
     val log = mutableStateListOf<String>()
     var flagsVersion by mutableStateOf(0)
+    var sub4 by mutableStateOf(false)                      // «Терминал и логи» внутри «Панели»
     var sub2 by mutableStateOf(false)                      // открыт подраздел «Доп. команды»
     var sub3 by mutableStateOf(0)                          // подраздел настроек: 2 — стиль, 3 — пасхалки
     var cust by mutableStateOf(0)                          // раздел кастомизации: 0 — список

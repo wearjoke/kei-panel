@@ -264,7 +264,10 @@ private fun ShapeSec(ctx: Context) {
     Group(t("Карточки", "Cards")) {
         GlassCard {
             LabeledSlider(t("Скругление", "Corner radius"), d.radius, 8f..40f, " dp", onDone = done) { chg(Look.design.copy(radius = it)) }
-            LabeledSlider(t("Непрозрачность", "Opacity"), d.cardAlpha * 100f, 50f..100f, " %", onDone = done) { chg(Look.design.copy(cardAlpha = it / 100f)) }
+            LabeledSlider(t("Непрозрачность карточек", "Card opacity"), d.cardAlpha * 100f, 10f..100f, " %", onDone = done) { chg(Look.design.copy(cardAlpha = it / 100f)) }
+            LabeledSlider(t("Непрозрачность нижней панели", "Bottom bar opacity"), d.navAlpha * 100f, 10f..100f, " %", onDone = done) { chg(Look.design.copy(navAlpha = it / 100f)) }
+            Text(t("Чем ниже непрозрачность, тем лучше виден фон. Вместе с размытием фона (раздел «Фон и система») получается матовый эффект.", "The lower the opacity, the more of the background shows. Combine it with background blur (Background & system) for a frosted look."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
     Group(t("Контуры", "Outlines")) {
@@ -297,6 +300,7 @@ private fun HomeSec(ctx: Context) {
             SwitchRow(t("Карточка «Пинг Telegram»", "Telegram ping card"), d.showPing) { both(ctx, Look.design.copy(showPing = it)) }
             SwitchRow(t("Карточка «Сводка»", "Summary card"), d.showSummary) { both(ctx, Look.design.copy(showSummary = it)) }
             SwitchRow(t("Версия бота в шапке", "Bot version in header"), d.showBotPill) { both(ctx, Look.design.copy(showBotPill = it)) }
+            SwitchRow(t("Терминал внутри «Панели» (убрать из нижней панели)", "Terminal inside Panel (hide from bottom bar)"), d.termPanel) { both(ctx, Look.design.copy(termPanel = it)) }
         }
     }
 }
@@ -364,6 +368,14 @@ private fun BgSec(ctx: Context) {
             BButton(t("Выбрать картинку", "Pick image"), { picker.launch("image/*") }, Modifier.fillMaxWidth().padding(top = 8.dp), tonal = true)
         }
     }
+    Group(t("Размытие", "Blur")) {
+        GlassCard {
+            LabeledSlider(t("Размытие фона", "Background blur"), d.bgBlur, 0f..50f, " dp", onDone = done) { chg(Look.design.copy(bgBlur = it)) }
+            Text(if (android.os.Build.VERSION.SDK_INT >= 31) t("Размывается сам фон (любого вида) — карточки и панель остаются чёткими. Заметнее при прозрачных карточках.", "The background itself is blurred (any kind); cards and the bar stay sharp. More visible with translucent cards.")
+                else t("Размытие работает на Android 12 и новее.", "Blur needs Android 12 or newer."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+    }
     Group(t("Системные панели", "System bars")) {
         GlassCard {
             ChipRow(listOf(t("Авто", "Auto"), t("Светлые", "Light"), t("Тёмные", "Dark")), d.sysBars) { both(ctx, Look.design.copy(sysBars = it)) }
@@ -386,7 +398,7 @@ private fun iconName(i: Int) = ICONS[i.coerceIn(0, ICONS.size - 1)].let { t(it.r
 private fun IconThumb(i: Int, size: Dp) {
     val cs = MaterialTheme.colorScheme
     val navy = Color(0xFF172535)
-    val shape = if (i < 2) CircleShape else RoundedCornerShape(size * 0.3f)
+    val shape = RoundedCornerShape(size * 0.3f)
     val fg: Color = when (i) { 0, 2 -> navy; 1, 3, 6 -> Color.White; 4 -> Color(0xFF1B1530); 5 -> Color(0xFFB58CFF); 8 -> Color(0xFFFF5FA2); else -> cs.primary }
     val mod = Modifier.size(size).clip(shape)
     val bgMod = when (i) {

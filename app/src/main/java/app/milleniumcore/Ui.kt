@@ -322,6 +322,8 @@ fun AppScreen(vm: MainVM) {
                 }
             }
             if (vm.tab == 3 && vm.about) AboutScreen(vm)
+            val termInPanel = LocalDesign.current.termPanel
+            LaunchedEffect(termInPanel) { if (termInPanel && vm.tab == 2) vm.tab = 1 }
             EggOverlay()
             AnimatedVisibility(
                 visible = !imeOpen && !(vm.tab == 3 && (vm.about || (vm.sub3 == 2 && vm.cust == 8))), modifier = Modifier.align(Alignment.BottomCenter),
@@ -331,7 +333,8 @@ fun AppScreen(vm: MainVM) {
                     // мягкое затухание контента под плавающей панелью
                     Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, cs.background.copy(alpha = 0.92f)))))
-                    FloatingNav(vm.tab, { vm.tab = it }, Modifier.align(Alignment.BottomCenter))
+                    val tabs = if (LocalDesign.current.termPanel) listOf(0, 1, 3) else listOf(0, 1, 2, 3)
+                    FloatingNav(tabs.indexOf(vm.tab).coerceAtLeast(0), tabs, { vm.tab = tabs[it] }, Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
@@ -375,12 +378,13 @@ fun AppScreen(vm: MainVM) {
  * растягивается по ходу движения, увеличивается под пальцем, а саму панель можно тянуть пальцем.
  */
 @Composable
-private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun FloatingNav(selected: Int, tabs: List<Int>, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val items = listOf(
+    val all = listOf(
         t("Главная", "Home") to Icons.Filled.Home, t("Панель", "Panel") to Icons.Filled.Tune,
         t("Терминал", "Terminal") to Icons.Filled.Terminal, t("Настройки", "Settings") to Icons.Filled.Settings,
     )
+    val items = tabs.map { all[it] }
     val n = items.size
     val pos = remember { Animatable(selected.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
@@ -397,7 +401,7 @@ private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifi
         modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding()
             ,
         shape = RoundedCornerShape(34.dp),
-        color = cs.surfaceContainerHigh.copy(alpha = 0.92f),
+        color = cs.surfaceContainerHigh.copy(alpha = LocalDesign.current.navAlpha),
         border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
         shadowElevation = 12.dp,
     ) {
@@ -635,7 +639,14 @@ internal fun QuickTile(icon: ImageVector, label: String, modifier: Modifier, ena
 
 @Composable
 fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
-    BackHandler(enabled = vm.sub || vm.sub2) { vm.sub = false; vm.sub2 = false }
+    BackHandler(enabled = vm.sub || vm.sub2 || vm.sub4) { vm.sub = false; vm.sub2 = false; vm.sub4 = false }
+    if (vm.sub4) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth()) { BackRow { vm.sub4 = false } }
+            Box(Modifier.weight(1f)) { TerminalScreen(vm) }
+        }
+        return
+    }
     if (vm.sub) { KeysFilesScreen(vm, onArchive, onTree); return }
     if (vm.sub2) { ExtraCommandsScreen(vm); return }
 
@@ -662,6 +673,7 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        if (LocalDesign.current.termPanel) NavCard(Icons.Filled.Terminal, t("Терминал и логи", "Terminal & logs"), t("Журнал бота и командная строка", "Bot log and command line")) { vm.sub4 = true }
         if (hasExtra) {
             val srcX = remember { MutableInteractionSource() }
             Surface(
@@ -1271,16 +1283,14 @@ private fun AboutScreen(vm: MainVM) {
         }
         LazyColumn(
             Modifier.statusBarsPadding(),
-            contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 170.dp), verticalArrangement = Arrangement.spacedBy(if (dark) 18.dp else 12.dp),
+            contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 170.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item { Row(Modifier.fillMaxWidth()) { BackRow { vm.about = false } } }
             item {
-                Column(Modifier.fillMaxWidth().padding(vertical = if (dark) 0.dp else 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (dark) {
-                        Image(painterResource(R.drawable.logo_mark), null, Modifier.width(64.dp), colorFilter = ColorFilter.tint(tx))
-                        Spacer(Modifier.height(14.dp))
-                    }
-                    Text("Millenium Core", color = tx, fontSize = if (dark) 34.sp else 40.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(painterResource(R.drawable.logo_mark), null, Modifier.width(64.dp), colorFilter = ColorFilter.tint(tx))
+                    Spacer(Modifier.height(14.dp))
+                    Text("Millenium Core", color = tx, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text(if (newer && info != null) "v${info.version}" + (if (info.size > 0) " | " + mb(info.size) else "") else "v$APP_VERSION",
                         color = tx2)
@@ -1292,32 +1302,21 @@ private fun AboutScreen(vm: MainVM) {
                         else -> ""
                     }
                     if (state.isNotBlank()) Text(state, color = if (vm.updError != null) cs.error else cs.primary, fontSize = 13.sp)
-                    if (dark) Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", color = tx2, fontSize = 12.sp)
+                    if (!vm.botVersion.isNullOrBlank()) Text(t("Бот: ", "Bot: ") + vm.botVersion, color = tx2, fontSize = 12.sp)
                 }
             }
-            if (!dark) item {
-                AboutSec(false, card) {
-                    AboutLine(t("Версия приложения", "App version"), "v$APP_VERSION", tx, tx2)
-                    HorizontalDivider(color = line)
-                    AboutLine(t("Версия бота", "Bot version"), vm.botVersion ?: "—", tx, tx2)
-                    HorizontalDivider(color = line)
-                    AboutLine(t("Версия Android", "Android version"), "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", tx, tx2)
-                    HorizontalDivider(color = line)
-                    AboutLine(t("Устройство", "Device"), Build.MODEL, tx, tx2)
-                }
-            }
-            if (dark) item { HorizontalDivider(color = line) }
+            item { HorizontalDivider(color = line) }
             item {
-                AboutSec(dark, card) {
+                AboutSec(true, card) {
                     Text(t("Что нового", "What's new") + " · v$shown", color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     if (items.isEmpty()) Text(t("Нет данных", "No data"), color = tx2)
                     items.forEach { Text("•  $it", color = tx2, fontSize = 15.sp) }
                 }
             }
             if (newer) {
-                if (dark) item { HorizontalDivider(color = line) }
+                item { HorizontalDivider(color = line) }
                 item {
-                    AboutSec(dark, card) {
+                    AboutSec(true, card) {
                         Text(t("Внимание!", "Attention!"), color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         Text(t("•  Файлы бота, ключи и настройки сохранятся: обновление ставится поверх.", "•  Bot files, keys and settings are kept: the update installs over the current app."),
                             color = tx2, fontSize = 15.sp)
@@ -1329,9 +1328,9 @@ private fun AboutScreen(vm: MainVM) {
                     }
                 }
             }
-            if (dark) item { HorizontalDivider(color = line) }
+            item { HorizontalDivider(color = line) }
             item {
-                AboutSec(dark, card) {
+                AboutSec(true, card) {
                     Text(t("История изменений", "Changelog"), color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     notes.forEach { n ->
                         var exp by remember(n.version) { mutableStateOf(false) }
@@ -1352,7 +1351,7 @@ private fun AboutScreen(vm: MainVM) {
                 }
             }
             item {
-                AboutSec(dark, card) {
+                AboutSec(true, card) {
                     Text(t("Репозиторий", "Repository"), color = tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Text(Updates.REPO_URL, color = cs.primary, modifier = Modifier.clickable { open(Updates.REPO_URL) })
                     Text(t("Приложение для личного пользования. Код бота в него не встроен: он загружается из архива или папки.",

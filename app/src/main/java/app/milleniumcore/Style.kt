@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ImageBitmap
@@ -53,7 +55,7 @@ import java.util.Calendar
 data class Design(
     // форма и плотность
     val radius: Float = 30f, val outline: Boolean = true, val outlineW: Float = 1f, val outlineA: Float = 0.25f,
-    val cardAlpha: Float = 0.95f, val dens: Int = 1,
+    val cardAlpha: Float = 0.95f, val navAlpha: Float = 0.92f, val bgBlur: Float = 0f, val termPanel: Boolean = false, val dens: Int = 1,
     val pill: Boolean = true, val btnOutline: Boolean = true, val tileH: Float = 72f,
     // цвет
     val bgMix: Float = 0f, val muted: Float = 0f,
@@ -75,7 +77,7 @@ data class Design(
 
     fun save(c: Context) {
         fun p(k: String, v: Any) = Prefs.set(c, "d_$k", if (v is Boolean) (if (v) "1" else "0") else v.toString())
-        p("radius", radius); p("outline", outline); p("outlineW", outlineW); p("outlineA", outlineA); p("cardAlpha", cardAlpha)
+        p("radius", radius); p("outline", outline); p("outlineW", outlineW); p("outlineA", outlineA); p("cardAlpha", cardAlpha); p("navAlpha", navAlpha); p("bgBlur", bgBlur); p("termPanel", termPanel)
         p("dens", dens); p("pill", pill); p("btnOutline", btnOutline); p("tileH", tileH)
         p("neutral", bgMix); p("muted", muted); p("fontScale", fontScale); p("fontFamily", fontFamily); p("fontWeight", fontWeight)
         p("bgKind", bgMode); p("bgDim", bgDim); p("glowA", glowA); p("sysBars", sysBars); p("bg2On", bg2On); p("bg2Hue", bg2Hue)
@@ -92,7 +94,8 @@ data class Design(
             fun b(k: String, def: Boolean) = Prefs.get(c, "d_$k", if (def) "1" else "0") == "1"
             return Design(
                 radius = f("radius", d.radius), outline = b("outline", d.outline), outlineW = f("outlineW", d.outlineW),
-                outlineA = f("outlineA", d.outlineA), cardAlpha = f("cardAlpha", d.cardAlpha),
+                outlineA = f("outlineA", d.outlineA), cardAlpha = f("cardAlpha", d.cardAlpha), navAlpha = f("navAlpha", d.navAlpha),
+                bgBlur = f("bgBlur", d.bgBlur), termPanel = b("termPanel", d.termPanel),
                 dens = i("dens", d.dens), pill = b("pill", d.pill), btnOutline = b("btnOutline", d.btnOutline), tileH = f("tileH", d.tileH),
                 bgMix = f("neutral", d.bgMix), muted = f("muted", d.muted), fontScale = f("fontScale", d.fontScale),
                 fontFamily = i("fontFamily", d.fontFamily), fontWeight = i("fontWeight", d.fontWeight),
@@ -198,7 +201,13 @@ fun DrawScope.drawAppBg(d: Design, cs: ColorScheme, img: ImageBitmap?, area: Siz
 fun AppBackground(d: Design, cs: ColorScheme) {
     val ctx = LocalContext.current
     if (d.bgMode == 3) LaunchedEffect(Look.bgVersion) { Look.bgImage = withContext(Dispatchers.IO) { Look.loadBg(ctx) } }
-    Canvas(Modifier.fillMaxSize()) { drawAppBg(d, cs, Look.bgImage, size) }
+    val blur = Modifier.graphicsLayer {
+        if (d.bgBlur > 0.5f && android.os.Build.VERSION.SDK_INT >= 31) {
+            val r = d.bgBlur * density
+            renderEffect = android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
+        }
+    }
+    Canvas(Modifier.fillMaxSize().then(blur)) { drawAppBg(d, cs, Look.bgImage, size) }
 }
 
 /** Карточка-переход в подраздел настроек. */
