@@ -75,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -309,15 +310,22 @@ fun AppScreen(vm: MainVM) {
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Surface(Modifier.fillMaxSize(), color = cs.background, contentColor = cs.onBackground) {
+        val backdrop = androidx.compose.ui.graphics.rememberGraphicsLayer()
         Box(Modifier.fillMaxSize()) {
-            AppBackground(LocalDesign.current, cs)
-            Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                Crossfade(vm.tab, label = "tab") { tab ->
-                    when (tab) {
-                        0 -> HomeScreen(vm, arch, tree)
-                        1 -> PanelScreen(vm, arch, tree)
-                        2 -> TerminalScreen(vm)
-                        else -> SettingsScreen(vm)
+            // всё, что под нижней панелью, записывается в слой — панель рисует его размытую копию
+            Box(Modifier.fillMaxSize().drawWithContent {
+                backdrop.record { this@drawWithContent.drawContent() }
+                androidx.compose.ui.graphics.layer.drawLayer(backdrop)
+            }) {
+                AppBackground(LocalDesign.current, cs)
+                Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    Crossfade(vm.tab, label = "tab") { tab ->
+                        when (tab) {
+                            0 -> HomeScreen(vm, arch, tree)
+                            1 -> PanelScreen(vm, arch, tree)
+                            2 -> TerminalScreen(vm)
+                            else -> SettingsScreen(vm)
+                        }
                     }
                 }
             }
@@ -334,7 +342,9 @@ fun AppScreen(vm: MainVM) {
                     if (LocalDesign.current.bgMode == 0) Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, cs.background.copy(alpha = 0.92f)))))
                     val tabs = if (LocalDesign.current.termPanel) listOf(0, 1, 3) else listOf(0, 1, 2, 3)
-                    FloatingNav(tabs.indexOf(vm.tab).coerceAtLeast(0), tabs, { vm.tab = tabs[it] }, Modifier.align(Alignment.BottomCenter))
+                    androidx.compose.runtime.CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                        FloatingNav(tabs.indexOf(vm.tab).coerceAtLeast(0), tabs, { vm.tab = tabs[it] }, Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
