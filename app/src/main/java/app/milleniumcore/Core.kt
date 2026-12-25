@@ -92,4 +92,4 @@ data class StatusData(val ts: Long, val ping: Double?, val ai: List<AiStat>) {
 fun isLegacyNotifApi() = Build.VERSION.SDK_INT < 26
 
 const val APP_NAME = "Millenium Core"
-const val APP_VERSION = "0.7.2"
+const val APP_VERSION = "0.8.0"

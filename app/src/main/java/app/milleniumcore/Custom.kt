@@ -89,7 +89,7 @@ private fun Vitrine() {
     val d = LocalDesign.current
     Column(verticalArrangement = Arrangement.spacedBy(d.gap.dp)) {
         Surface(Modifier.fillMaxWidth(), shape = cardShape(), color = cardColor(), contentColor = cs.onSurface, border = cardBorder()) {
-run {
+FrostBox {
             Row(Modifier.padding(d.pad.dp), verticalAlignment = Alignment.CenterVertically) {
                 val sz = (d.powerSize / 210f * 60f).dp
                 Box(Modifier.size(sz).border(3.dp, cs.outline, CircleShape), contentAlignment = Alignment.Center) {
@@ -157,7 +157,7 @@ private fun Hub(vm: MainVM, ctx: Context) {
     val cs = MaterialTheme.colorScheme
     Group(t("Разделы", "Sections")) {
         Surface(Modifier, shape = cardShape(), color = cardColor(), border = cardBorder()) {
-run {
+FrostBox {
             Column {
                 HubRow(Icons.Filled.Palette, t("Цвет", "Color"), t("Тема, цвета из обоев, акцент, приглушённость", "Theme, wallpaper colors, accent, muting")) { vm.cust = 1 }
                 HorizontalDivider(Modifier.padding(start = 72.dp), color = cs.outline.copy(alpha = 0.25f))
@@ -266,7 +266,10 @@ private fun ShapeSec(ctx: Context) {
             LabeledSlider(t("Скругление", "Corner radius"), d.radius, 8f..40f, " dp", onDone = done) { chg(Look.design.copy(radius = it)) }
             LabeledSlider(t("Непрозрачность карточек", "Card opacity"), d.cardAlpha * 100f, 10f..100f, " %", onDone = done) { chg(Look.design.copy(cardAlpha = it / 100f)) }
             LabeledSlider(t("Непрозрачность нижней панели", "Bottom bar opacity"), d.navAlpha * 100f, 10f..100f, " %", onDone = done) { chg(Look.design.copy(navAlpha = it / 100f)) }
-            Text(t("Чем ниже непрозрачность, тем лучше виден фон. Вместе с размытием фона (раздел «Фон и система») получается матовый эффект.", "The lower the opacity, the more of the background shows. Combine it with background blur (Background & system) for a frosted look."),
+            LabeledSlider(t("Размытие карточек", "Card blur"), d.cardBlur, 0f..40f, " dp", onDone = done, enabled = d.cardAlpha < 0.995f) { chg(Look.design.copy(cardBlur = it)) }
+            LabeledSlider(t("Размытие нижней панели", "Bottom bar blur"), d.navBlur, 0f..40f, " dp", onDone = done, enabled = d.navAlpha < 0.995f) { chg(Look.design.copy(navBlur = it)) }
+            Text(if (android.os.Build.VERSION.SDK_INT >= 31) t("Размытие размывает фон за карточкой и работает только при непрозрачности ниже 100 %.", "Blur softens the background behind the surface and works only below 100 % opacity.")
+                else t("Размытие работает на Android 12 и новее.", "Blur needs Android 12 or newer."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
@@ -312,7 +315,7 @@ private fun MotionSec(ctx: Context) {
         GlassCard {
             SwitchRow(t("Пружинка при нажатии", "Springy press"), d.springy) { both(ctx, Look.design.copy(springy = it)) }
             if (d.springy) LabeledSlider(t("Сила", "Strength"), d.springPower * 100f, 30f..160f, " %", onDone = { Look.design.save(ctx) }) { chg(Look.design.copy(springPower = it / 100f)) }
-            SwitchRow(t("Вибро-отклик", "Haptic feedback"), d.haptic) { both(ctx, Look.design.copy(haptic = it)) }
+            SwitchRow(t("Вибро-отклик", "Haptic feedback"), d.haptic) { if (it) Haptics.tick(ctx); both(ctx, Look.design.copy(haptic = it)) }
         }
     }
 }
@@ -446,7 +449,7 @@ private fun LangSec(vm: MainVM, ctx: Context) {
     }
     Group(t("Значок", "Icon")) {
         Surface(Modifier.fillMaxWidth(), shape = cardShape(), color = cardColor(), contentColor = cs.onSurface, border = cardBorder()) {
-run {
+FrostBox {
             Row(Modifier.fillMaxWidth().clickable { vm.cust = 8 }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Apps, null, tint = cs.onPrimaryContainer)

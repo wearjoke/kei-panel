@@ -194,9 +194,9 @@ fun CoreTheme(content: @Composable () -> Unit) {
 /** «Пружинка» как в iOS: при нажатии элемент сжимается и возвращается с отскоком. */
 fun Modifier.bounce(src: MutableInteractionSource, pressed: Float = 0.92f): Modifier = composed {
     val d = LocalDesign.current
-    val haptic = LocalHapticFeedback.current
+    val hctx = LocalContext.current
     val down by src.collectIsPressedAsState()
-    LaunchedEffect(down) { if (down && d.haptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    LaunchedEffect(down) { if (down && d.haptic) Haptics.tick(hctx) }
     val target = if (down && d.springy) 1f - (1f - pressed) * d.springPower else 1f
     val scale by animateFloatAsState(
         target,
@@ -213,7 +213,7 @@ internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable Colum
         modifier.fillMaxWidth(), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface,
         border = cardBorder(),
-    ) { Column(Modifier.padding(d.pad.dp), content = content) }
+    ) { FrostBox { Column(Modifier.padding(d.pad.dp), content = content) } }
 }
 
 @Composable
@@ -396,22 +396,24 @@ private fun FloatingNav(selected: Int, tabs: List<Int>, onSelect: (Int) -> Unit,
     }
     val grow by animateFloatAsState(if (held || dragging) 1.1f else 1f, spring(dampingRatio = 0.5f, stiffness = 380f), label = "grow")
     val pillColor = cs.primaryContainer
+    val hapticOn = LocalDesign.current.haptic
+    val hctx2 = LocalContext.current
 
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp).navigationBarsPadding()
             ,
         shape = RoundedCornerShape(34.dp),
-        color = cs.surfaceContainerHigh.copy(alpha = LocalDesign.current.navAlpha),
+        color = LocalDesign.current.let { if (frostOn(it.navAlpha, it.navBlur)) Color.Transparent else cs.surfaceContainerHigh.copy(alpha = it.navAlpha) },
         border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.25f)),
         shadowElevation = 0.dp,
     ) {
-run {
+FrostBox(1) {
         Box(
             Modifier.padding(6.dp).fillMaxWidth()
                 .onSizeChanged { widthPx = it.width.toFloat() }
-                .pointerInput(tabs) {
+                .pointerInput(tabs, hapticOn) {
                     detectTapGestures(
-                        onPress = { held = true; tryAwaitRelease(); held = false },
+                        onPress = { held = true; if (hapticOn) Haptics.tick(hctx2); tryAwaitRelease(); held = false },
                         onTap = { o -> onSelect(((o.x / widthPx) * n).toInt().coerceIn(0, n - 1)) },
                     )
                 }
@@ -681,7 +683,7 @@ fun PanelScreen(vm: MainVM, onArchive: () -> Unit, onTree: () -> Unit) {
                 color = cardColor(), contentColor = cs.onSurface,
                 border = cardBorder(), interactionSource = srcX,
             ) {
-run {
+FrostBox {
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Terminal, null, tint = cs.secondary)
                     Spacer(Modifier.width(14.dp))
@@ -700,7 +702,7 @@ run {
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = src,
         ) {
-run {
+FrostBox {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.VpnKey, null, tint = cs.secondary)
                 Spacer(Modifier.width(14.dp))
@@ -1193,7 +1195,7 @@ fun SettingsScreen(vm: MainVM) {
             color = cardColor(), contentColor = cs.onSurface,
             border = cardBorder(), interactionSource = srcA,
         ) {
-run {
+FrostBox {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Info, null, tint = cs.secondary)
                 Spacer(Modifier.width(14.dp))

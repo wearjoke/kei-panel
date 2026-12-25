@@ -55,7 +55,7 @@ import java.util.Calendar
 data class Design(
     // форма и плотность
     val radius: Float = 30f, val outline: Boolean = true, val outlineW: Float = 1f, val outlineA: Float = 0.25f,
-    val cardAlpha: Float = 0.95f, val navAlpha: Float = 0.92f, val bgBlur: Float = 0f, val termPanel: Boolean = false, val dens: Int = 1,
+    val cardAlpha: Float = 0.95f, val navAlpha: Float = 0.92f, val cardBlur: Float = 0f, val navBlur: Float = 0f, val bgBlur: Float = 0f, val termPanel: Boolean = false, val dens: Int = 1,
     val pill: Boolean = true, val btnOutline: Boolean = true, val tileH: Float = 72f,
     // цвет
     val bgMix: Float = 0f, val muted: Float = 0f,
@@ -77,7 +77,7 @@ data class Design(
 
     fun save(c: Context) {
         fun p(k: String, v: Any) = Prefs.set(c, "d_$k", if (v is Boolean) (if (v) "1" else "0") else v.toString())
-        p("radius", radius); p("outline", outline); p("outlineW", outlineW); p("outlineA", outlineA); p("cardAlpha", cardAlpha); p("navAlpha", navAlpha); p("bgBlur", bgBlur); p("termPanel", termPanel)
+        p("radius", radius); p("outline", outline); p("outlineW", outlineW); p("outlineA", outlineA); p("cardAlpha", cardAlpha); p("navAlpha", navAlpha); p("cardBlur", cardBlur); p("navBlur", navBlur); p("bgBlur", bgBlur); p("termPanel", termPanel)
         p("dens", dens); p("pill", pill); p("btnOutline", btnOutline); p("tileH", tileH)
         p("neutral", bgMix); p("muted", muted); p("fontScale", fontScale); p("fontFamily", fontFamily); p("fontWeight", fontWeight)
         p("bgKind", bgMode); p("bgDim", bgDim); p("glowA", glowA); p("sysBars", sysBars); p("bg2On", bg2On); p("bg2Hue", bg2Hue)
@@ -94,7 +94,7 @@ data class Design(
             fun b(k: String, def: Boolean) = Prefs.get(c, "d_$k", if (def) "1" else "0") == "1"
             return Design(
                 radius = f("radius", d.radius), outline = b("outline", d.outline), outlineW = f("outlineW", d.outlineW),
-                outlineA = f("outlineA", d.outlineA), cardAlpha = f("cardAlpha", d.cardAlpha), navAlpha = f("navAlpha", d.navAlpha),
+                outlineA = f("outlineA", d.outlineA), cardAlpha = f("cardAlpha", d.cardAlpha), navAlpha = f("navAlpha", d.navAlpha), cardBlur = f("cardBlur", d.cardBlur), navBlur = f("navBlur", d.navBlur),
                 bgBlur = f("bgBlur", d.bgBlur), termPanel = b("termPanel", d.termPanel),
                 dens = i("dens", d.dens), pill = b("pill", d.pill), btnOutline = b("btnOutline", d.btnOutline), tileH = f("tileH", d.tileH),
                 bgMix = f("neutral", d.bgMix), muted = f("muted", d.muted), fontScale = f("fontScale", d.fontScale),
@@ -119,6 +119,7 @@ fun cardShape() = RoundedCornerShape(LocalDesign.current.radius.dp)
 @Composable
 fun cardColor(): Color {
     val d = LocalDesign.current
+    if (frostOn(d.cardAlpha, d.cardBlur)) return Color.Transparent
     return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = d.cardAlpha)
 }
 
@@ -230,7 +231,7 @@ fun NavCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) 
         onClick = onClick, modifier = Modifier.fillMaxWidth().bounce(src, 0.96f), shape = cardShape(),
         color = cardColor(), contentColor = cs.onSurface, border = cardBorder(), interactionSource = src,
     ) {
-run {
+FrostBox {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = cs.secondary)
             Spacer(Modifier.width(14.dp))
@@ -256,13 +257,13 @@ internal fun BackRow(onBack: () -> Unit) {
 
 @Composable
 internal fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String = "", fmt: String = "%.0f",
-                           onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
+                           onDone: () -> Unit = {}, enabled: Boolean = true, onChange: (Float) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = cs.onSurfaceVariant, fontSize = 13.sp)
         Text(fmt.format(value) + unit, color = cs.onSurfaceVariant, fontSize = 13.sp)
     }
-    Slider(value, onChange, valueRange = range, onValueChangeFinished = onDone)
+    Slider(value, onChange, enabled = enabled, valueRange = range, onValueChangeFinished = onDone)
 }
 
 // ============================================================ Пасхалки
