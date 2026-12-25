@@ -76,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -315,7 +316,7 @@ fun AppScreen(vm: MainVM) {
             // всё, что под нижней панелью, записывается в слой — панель рисует его размытую копию
             Box(Modifier.fillMaxSize().drawWithContent {
                 backdrop.record { this@drawWithContent.drawContent() }
-                androidx.compose.ui.graphics.layer.drawLayer(backdrop)
+                drawLayer(backdrop)
             }) {
                 AppBackground(LocalDesign.current, cs)
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
